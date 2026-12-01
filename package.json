@@ -1,0 +1,10 @@
+{
+  "name": "shopdeck-live-incentive-tracker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Live Growth Lead Incentive Tracker connected to Google Sheets for ShopDeck / BlitzScale",
+  "scripts": {
+    "dev": "npx serve .",
+    "start": "npx serve ."
+  }
+}
