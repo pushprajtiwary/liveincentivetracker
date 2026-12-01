@@ -1,7 +1,6 @@
 // 1-5K Live Monthly Metrics Tracker Engine
 // Primary GL <-> GM and Seller ID <-> GL mapping via Roaster subsheet.
-// ARR Achieved = sum(average_arr_inr) from ARR Achieved subsheet for the GL/GC.
-// ARR Target = sum of Cohort ARR Targets (M0-M6) for all sellers tagged under the GL in Roaster (mapped to main sheet - refined).
+// Includes full ascending/descending column sorting on the Growth Lead Incentive Leaderboard.
 
 let RAW_DATA = {
   target: [],
@@ -15,10 +14,32 @@ let RAW_DATA = {
 
 let COMPUTED_ROWS = [];
 let FILTERED_ROWS = [];
-let hitsChartInstance = null;
+let spendLiveChartInstance = null;
 let arrChartInstance = null;
 let googleAccessToken = null;
 let isLiveConnected = false;
+
+// Leaderboard Sort State
+let TABLE_SORT = {
+  key: "finalIncentivePct",
+  dir: "desc" // "asc" | "desc"
+};
+
+const SORT_LABELS = {
+  name: "GL (Roaster)",
+  gm: "GM / Team",
+  hitsAchieved: "Hits Achieved",
+  hitsPct: "Hits %",
+  baseIncentivePct: "Base %",
+  roasterSellers: "Roaster Sellers",
+  arrAchieved: "ARR Achieved",
+  arrMult: "ARR Mult",
+  spendLivePct: "Spend/Live",
+  slMult: "S/L Mult",
+  npsScore: "NPS",
+  npsMult: "NPS Mult",
+  finalIncentivePct: "Final Incentive"
+};
 
 // Normalize GL / GC / GM names across tabs (handles double spaces & casing)
 function normName(str) {
@@ -36,7 +57,7 @@ function normId(str) {
   return String(str).trim().toLowerCase();
 }
 
-// Resilient column getter (matches case-insensitively with collapsed spaces, or falls back to positional index)
+// Resilient column getter
 function getCol(row, candidates, fallbackIndex = -1) {
   if (!row) return "";
   for (const name of candidates) {
@@ -119,7 +140,6 @@ function getCohortArrTarget(cohortRaw) {
   return 0;
 }
 
-// Known header tokens to detect when row 0 is a literal header row in gviz responses
 const HEADER_TOKENS = new Set([
   "seller id", "seller_id", "seller name", "gl", "gm", "target",
   "account name", "cohort _month", "cohort_month", "status", "internal _poc",
@@ -154,10 +174,8 @@ async function fetchSheetTabGviz(spreadsheetId, tabName) {
 
   const rawCols = json.table.cols || [];
   let rawRows = json.table.rows || [];
+  let colNames = rawCols.map(c => (c.label || "").trim());
 
-  let colNames = rawCols.map((c, idx) => (c.label || "").trim());
-
-  // If gviz returned blank labels OR row 0 contains literal header strings, promote row 0 to headers
   if (rawRows.length > 0) {
     const firstRowVals = (rawRows[0].c || []).map(cell =>
       cell && cell.v !== null ? String(cell.v).trim().toLowerCase() : ""
@@ -300,10 +318,8 @@ function computeIncentives() {
   const currentMonthKey = getCurrentMonthKey();
 
   const glMap = new Map();
-  // Roaster lookup tables: Seller Id -> { glKey, glName, gmName } and GL Key -> GM Name
   const roasterSellerToGl = new Map();
   const roasterGlToGm = new Map();
-  // Secondary lookup from main sheet - refined (Internal _POC -> GM) only if a GL is missing from Roaster
   const mainPocToGm = new Map();
 
   RAW_DATA.mainRefined.forEach(row => {
@@ -340,7 +356,7 @@ function computeIncentives() {
     return glMap.get(key);
   }
 
-  // 0. Build primary GL & GM mapping from Roaster subsheet (Col A: Seller Id, Col B: Seller Name, Col C: GL, Col D: GM)
+  // 0. Build primary GL & GM mapping from Roaster subsheet
   RAW_DATA.roaster.forEach(row => {
     const rawSellerId = String(getCol(row, ["Seller Id", "Seller ID"], 0)).trim();
     const sidNorm = normId(rawSellerId);
@@ -368,7 +384,7 @@ function computeIncentives() {
     }
   });
 
-  // 1. Load Targets from Target subsheet (Col A: GL, Col B: Target)
+  // 1. Load Targets from Target subsheet
   RAW_DATA.target.forEach(row => {
     const glName = getCol(row, ["GL", "gl"], 0);
     const tgt = parseNumber(getCol(row, ["Target", "target"], 1));
@@ -404,7 +420,7 @@ function computeIncentives() {
     }
   });
 
-  // 3. Process ARR Achieved subsheet (Col A: seller_id, Col B: gc, Col E: average_arr_inr)
+  // 3. Process ARR Achieved subsheet (average_arr_inr)
   const arrBySellerId = new Map();
   const arrByGlKey = new Map();
   const seenArrSellerPairs = new Set();
@@ -484,7 +500,6 @@ function computeIncentives() {
     });
   });
 
-  // Assign total ARR Achieved (sum of average_arr_inr from ARR Achieved subsheet) to each GL
   glMap.forEach(entry => {
     const gcSum = arrByGlKey.get(entry.key) || 0;
     const roasterSellerSum = entry.roasterSellers.reduce((acc, s) => acc + s.arrAchieved, 0);
@@ -595,8 +610,87 @@ function computeIncentives() {
     });
   });
 
-  results.sort((a, b) => b.finalIncentivePct - a.finalIncentivePct || b.hitsAchieved - a.hitsAchieved || a.name.localeCompare(b.name));
   COMPUTED_ROWS = results;
+}
+
+// Column Sorting Logic for Leaderboard
+function toggleTableSort(sortKey) {
+  if (TABLE_SORT.key === sortKey) {
+    TABLE_SORT.dir = TABLE_SORT.dir === "asc" ? "desc" : "asc";
+  } else {
+    TABLE_SORT.key = sortKey;
+    // Default ascending for text columns (GL, GM), descending for numeric metrics
+    TABLE_SORT.dir = (sortKey === "name" || sortKey === "gm") ? "asc" : "desc";
+  }
+  updateSortHeaderUI();
+  sortFilteredRows();
+  renderTable();
+}
+
+function updateSortHeaderUI() {
+  document.querySelectorAll(".sortable-th").forEach(th => {
+    const key = th.getAttribute("data-sort-key");
+    const ind = document.getElementById(`sort-ind-${key}`);
+    if (key === TABLE_SORT.key) {
+      th.classList.add("sort-active");
+      if (ind) ind.textContent = TABLE_SORT.dir === "asc" ? "▲" : "▼";
+    } else {
+      th.classList.remove("sort-active");
+      if (ind) ind.textContent = "⇅";
+    }
+  });
+
+  const statusEl = document.getElementById("table-sort-status");
+  if (statusEl) {
+    const label = SORT_LABELS[TABLE_SORT.key] || TABLE_SORT.key;
+    const dirText = TABLE_SORT.dir === "asc" ? "Asc" : "Desc";
+    statusEl.textContent = `Sorted by: ${label} (${dirText})`;
+  }
+}
+
+function getSortValue(row, key) {
+  switch (key) {
+    case "name":
+      return (row.name || "").toLowerCase();
+    case "gm":
+      return (row.gm || "").toLowerCase();
+    case "roasterSellers":
+      return row.roasterSellers.length;
+    case "spendLivePct":
+      return row.hasSpendLive ? row.spendLivePct : -Infinity;
+    case "npsScore":
+      return row.npsScore !== null ? row.npsScore : -Infinity;
+    default:
+      return typeof row[key] === "number" ? row[key] : 0;
+  }
+}
+
+function sortFilteredRows() {
+  const { key, dir } = TABLE_SORT;
+  const mult = dir === "asc" ? 1 : -1;
+
+  FILTERED_ROWS.sort((a, b) => {
+    const valA = getSortValue(a, key);
+    const valB = getSortValue(b, key);
+
+    // Keep missing/unrated metrics (-Infinity) at the bottom regardless of asc/desc
+    if (valA === -Infinity && valB === -Infinity) return a.name.localeCompare(b.name);
+    if (valA === -Infinity) return 1;
+    if (valB === -Infinity) return -1;
+
+    if (typeof valA === "string" && typeof valB === "string") {
+      if (!valA && !valB) return a.name.localeCompare(b.name);
+      if (!valA) return 1;
+      if (!valB) return -1;
+      const cmp = valA.localeCompare(valB);
+      return cmp !== 0 ? cmp * mult : a.name.localeCompare(b.name);
+    }
+
+    if (valA !== valB) {
+      return (valA - valB) * mult;
+    }
+    return a.name.localeCompare(b.name);
+  });
 }
 
 // Populate Current Month, GM/Team (from Roaster), and GL dropdown options
@@ -669,6 +763,8 @@ function applyFiltersAndRender() {
     return true;
   });
 
+  sortFilteredRows();
+  updateSortHeaderUI();
   renderKPIs();
   renderCharts();
   renderTable();
@@ -691,7 +787,6 @@ function renderKPIs() {
   const avgSl = slRows.length > 0 ? slRows.reduce((s, r) => s + r.spendLivePct, 0) / slRows.length : 0;
   const slPassCount = slRows.filter(r => r.spendLivePct >= 60).length;
 
-  // Avg NPS across rated GLs in current view
   const npsRows = rows.filter(r => r.npsScore !== null);
   const avgNps = npsRows.length > 0 ? npsRows.reduce((s, r) => s + r.npsScore, 0) / npsRows.length : null;
   const npsBoostCount = npsRows.filter(r => r.npsScore > 10).length;
@@ -731,107 +826,282 @@ function renderKPIs() {
   document.getElementById("kpi-max-incentive").textContent = `Top: ${maxInc.toFixed(2)}%`;
 }
 
-// Two-Color Fulfillment Line Charts (Emerald = Achieved, Electric Blue = Target)
+// Horizontal Chart Slider & Drag-to-Scroll Helpers
+function syncChartSliderState(wrapperId, sliderId, labelId, totalCount) {
+  const wrapper = document.getElementById(wrapperId);
+  const slider = document.getElementById(sliderId);
+  const label = document.getElementById(labelId);
+  if (!wrapper || !slider || !label) return;
+
+  const maxScroll = Math.max(0, wrapper.scrollWidth - wrapper.clientWidth);
+  if (maxScroll <= 2 || totalCount === 0) {
+    slider.value = 0;
+    slider.disabled = true;
+    label.textContent = totalCount > 0 ? `All ${totalCount} GLs` : "0 GLs";
+  } else {
+    slider.disabled = false;
+    const pct = (wrapper.scrollLeft / maxScroll) * 100;
+    slider.value = Math.round(pct);
+    const visibleRatio = wrapper.clientWidth / wrapper.scrollWidth;
+    const visibleCount = Math.max(1, Math.round(totalCount * visibleRatio));
+    const startIdx = Math.min(totalCount - visibleCount + 1, Math.floor((wrapper.scrollLeft / maxScroll) * (totalCount - visibleCount)) + 1);
+    const endIdx = Math.min(totalCount, startIdx + visibleCount - 1);
+    label.textContent = `${startIdx}–${endIdx} of ${totalCount} GLs`;
+  }
+}
+
+function onChartSliderInput(wrapperId, sliderVal) {
+  const wrapper = document.getElementById(wrapperId);
+  if (!wrapper) return;
+  const maxScroll = Math.max(0, wrapper.scrollWidth - wrapper.clientWidth);
+  wrapper.scrollLeft = (parseFloat(sliderVal) / 100) * maxScroll;
+}
+
+function nudgeChartScroll(wrapperId, deltaPx) {
+  const wrapper = document.getElementById(wrapperId);
+  if (!wrapper) return;
+  wrapper.scrollBy({ left: deltaPx, behavior: "smooth" });
+}
+
+function bindChartScrollInteractions(wrapperId, sliderId, labelId, getCountFn) {
+  const wrapper = document.getElementById(wrapperId);
+  if (!wrapper || wrapper.dataset.bound === "1") return;
+  wrapper.dataset.bound = "1";
+
+  wrapper.addEventListener("scroll", () => {
+    syncChartSliderState(wrapperId, sliderId, labelId, getCountFn());
+  });
+
+  let isDown = false;
+  let startX = 0;
+  let startScrollLeft = 0;
+  wrapper.addEventListener("mousedown", (e) => {
+    isDown = true;
+    startX = e.pageX - wrapper.offsetLeft;
+    startScrollLeft = wrapper.scrollLeft;
+  });
+  window.addEventListener("mouseup", () => { isDown = false; });
+  wrapper.addEventListener("mouseleave", () => { isDown = false; });
+  wrapper.addEventListener("mousemove", (e) => {
+    if (!isDown) return;
+    e.preventDefault();
+    const x = e.pageX - wrapper.offsetLeft;
+    const walk = (x - startX) * 1.3;
+    wrapper.scrollLeft = startScrollLeft - walk;
+  });
+}
+
+// Render Both Interactive Sliding Two-Color Line Charts across ALL GLs
 function renderCharts() {
-  const topRows = FILTERED_ROWS.slice(0, 15);
-  const labels = topRows.map(r => r.name.split(" ")[0]);
+  const chartRows = [...FILTERED_ROWS].sort((a, b) => a.name.localeCompare(b.name));
+  const totalGLs = chartRows.length;
+  const perGlWidthPx = 74;
 
-  const commonOptions = {
-    responsive: true,
-    maintainAspectRatio: false,
-    interaction: { mode: "index", intersect: false },
-    plugins: {
-      legend: { display: false },
-      tooltip: {
-        backgroundColor: "#0f172a",
-        borderColor: "#334155",
-        borderWidth: 1,
-        titleColor: "#f8fafc",
-        bodyColor: "#cbd5e1",
-        padding: 10
-      }
-    },
-    scales: {
-      x: {
-        grid: { color: "rgba(148, 163, 184, 0.08)" },
-        ticks: { color: "#94a3b8", font: { size: 11 } }
-      },
-      y: {
-        beginAtZero: true,
-        grid: { color: "rgba(148, 163, 184, 0.08)" },
-        ticks: { color: "#94a3b8", font: { size: 11 } }
-      }
-    }
-  };
+  const slRatedRows = chartRows.filter(r => r.hasSpendLive);
+  const currentAvgSl = slRatedRows.length > 0
+    ? slRatedRows.reduce((sum, r) => sum + r.spendLivePct, 0) / slRatedRows.length
+    : 0;
+  document.getElementById("chart-sl-avg-badge").textContent = `${currentAvgSl.toFixed(1)}%`;
 
-  // Chart 1: Hits Fulfillment
-  const ctxHits = document.getElementById("hitsFulfillmentChart").getContext("2d");
-  if (hitsChartInstance) hitsChartInstance.destroy();
-  hitsChartInstance = new Chart(ctxHits, {
+  const slWrapper = document.getElementById("spendLiveScrollWrapper");
+  const slInner = document.getElementById("spendLiveInnerCanvas");
+  const slMinWidth = Math.max(slWrapper.clientWidth || 500, totalGLs * perGlWidthPx);
+  slInner.style.width = `${slMinWidth}px`;
+
+  const arrWrapper = document.getElementById("arrScrollWrapper");
+  const arrInner = document.getElementById("arrInnerCanvas");
+  const arrMinWidth = Math.max(arrWrapper.clientWidth || 500, totalGLs * perGlWidthPx);
+  arrInner.style.width = `${arrMinWidth}px`;
+
+  const slXLabels = chartRows.map(r => [
+    r.name.split(" ")[0],
+    r.hasSpendLive ? `${r.spendLivePct.toFixed(1)}%` : "N/A"
+  ]);
+
+  const arrXLabels = chartRows.map(r => [
+    r.name.split(" ")[0],
+    formatNum(Math.round(r.arrAchieved))
+  ]);
+
+  // Chart 1: Current Date Avg Spend/Live (Y-Axis) vs Spend/Live of Every GL (X-Axis)
+  const ctxSl = document.getElementById("spendLiveChart").getContext("2d");
+  if (spendLiveChartInstance) spendLiveChartInstance.destroy();
+  spendLiveChartInstance = new Chart(ctxSl, {
     type: "line",
     data: {
-      labels,
+      labels: slXLabels,
       datasets: [
         {
-          label: "Hits Achieved",
-          data: topRows.map(r => r.hitsAchieved),
+          label: "Individual GL Spend / Live (%)",
+          data: chartRows.map(r => r.hasSpendLive ? Number(r.spendLivePct.toFixed(2)) : 0),
           borderColor: "#10b981",
           backgroundColor: "rgba(16, 185, 129, 0.14)",
           borderWidth: 2.5,
-          pointBackgroundColor: "#10b981",
+          pointBackgroundColor: chartRows.map(r => !r.hasSpendLive ? "#64748b" : (r.spendLivePct >= currentAvgSl ? "#10b981" : "#f59e0b")),
           pointRadius: 4,
-          tension: 0.32,
+          pointHoverRadius: 6,
+          tension: 0.3,
           fill: true
         },
         {
-          label: "Hits Target",
-          data: topRows.map(r => r.hitsTarget),
+          label: `Current Date Avg Spend / Live (${currentAvgSl.toFixed(1)}%)`,
+          data: chartRows.map(() => Number(currentAvgSl.toFixed(2))),
           borderColor: "#3b82f6",
           backgroundColor: "transparent",
           borderWidth: 2,
-          borderDash: [5, 5],
-          pointBackgroundColor: "#3b82f6",
-          pointRadius: 3.5,
-          tension: 0.32
+          borderDash: [6, 5],
+          pointRadius: 0,
+          pointHoverRadius: 4,
+          tension: 0
         }
       ]
     },
-    options: commonOptions
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: "index", intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: "#0f172a",
+          borderColor: "#334155",
+          borderWidth: 1,
+          titleColor: "#f8fafc",
+          bodyColor: "#cbd5e1",
+          padding: 10,
+          callbacks: {
+            title: (items) => {
+              const idx = items[0].dataIndex;
+              const r = chartRows[idx];
+              return `${r.name}${r.gm ? " (" + r.gm + ")" : ""}`;
+            },
+            label: (ctx) => {
+              if (ctx.datasetIndex === 0) {
+                const r = chartRows[ctx.dataIndex];
+                return `GL Spend/Live: ${r.hasSpendLive ? r.spendLivePct.toFixed(2) + "%" : "N/A"}`;
+              }
+              return `Current Date Avg Spend/Live: ${currentAvgSl.toFixed(2)}%`;
+            }
+          }
+        }
+      },
+      scales: {
+        x: {
+          grid: { color: "rgba(148, 163, 184, 0.08)" },
+          ticks: {
+            color: "#94a3b8",
+            font: { size: 10 },
+            autoSkip: false,
+            maxRotation: 0,
+            minRotation: 0
+          }
+        },
+        y: {
+          beginAtZero: true,
+          suggestedMax: 100,
+          grid: { color: "rgba(148, 163, 184, 0.08)" },
+          ticks: {
+            color: "#94a3b8",
+            font: { size: 11 },
+            callback: (val) => `${val}%`
+          }
+        }
+      }
+    }
   });
 
-  // Chart 2: ARR Fulfillment
+  // Chart 2: Total Cohort ARR (Y-Axis) vs ARR Achievement of Every GL (X-Axis)
   const ctxArr = document.getElementById("arrFulfillmentChart").getContext("2d");
   if (arrChartInstance) arrChartInstance.destroy();
   arrChartInstance = new Chart(ctxArr, {
     type: "line",
     data: {
-      labels,
+      labels: arrXLabels,
       datasets: [
         {
-          label: "ARR Achieved",
-          data: topRows.map(r => Math.round(r.arrAchieved)),
+          label: "ARR Achievement (GL)",
+          data: chartRows.map(r => Math.round(r.arrAchieved)),
           borderColor: "#10b981",
           backgroundColor: "rgba(16, 185, 129, 0.14)",
           borderWidth: 2.5,
           pointBackgroundColor: "#10b981",
           pointRadius: 4,
-          tension: 0.32,
+          pointHoverRadius: 6,
+          tension: 0.3,
           fill: true
         },
         {
-          label: "Cohort ARR Target",
-          data: topRows.map(r => Math.round(r.arrTarget)),
+          label: "Total Cohort ARR Target",
+          data: chartRows.map(r => Math.round(r.arrTarget)),
           borderColor: "#3b82f6",
           backgroundColor: "transparent",
           borderWidth: 2,
-          borderDash: [5, 5],
+          borderDash: [6, 5],
           pointBackgroundColor: "#3b82f6",
           pointRadius: 3.5,
-          tension: 0.32
+          pointHoverRadius: 5.5,
+          tension: 0.3
         }
       ]
     },
-    options: commonOptions
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: "index", intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: "#0f172a",
+          borderColor: "#334155",
+          borderWidth: 1,
+          titleColor: "#f8fafc",
+          bodyColor: "#cbd5e1",
+          padding: 10,
+          callbacks: {
+            title: (items) => {
+              const idx = items[0].dataIndex;
+              const r = chartRows[idx];
+              return `${r.name} (${r.roasterSellers.length} sellers)`;
+            },
+            label: (ctx) => {
+              const r = chartRows[ctx.dataIndex];
+              if (ctx.datasetIndex === 0) {
+                return `ARR Achievement: ${formatNum(Math.round(r.arrAchieved))} (${r.arrPct.toFixed(1)}%)`;
+              }
+              return `Total Cohort ARR Target: ${formatNum(Math.round(r.arrTarget))}`;
+            }
+          }
+        }
+      },
+      scales: {
+        x: {
+          grid: { color: "rgba(148, 163, 184, 0.08)" },
+          ticks: {
+            color: "#94a3b8",
+            font: { size: 10 },
+            autoSkip: false,
+            maxRotation: 0,
+            minRotation: 0
+          }
+        },
+        y: {
+          beginAtZero: true,
+          grid: { color: "rgba(148, 163, 184, 0.08)" },
+          ticks: {
+            color: "#94a3b8",
+            font: { size: 11 },
+            callback: (val) => formatNum(val)
+          }
+        }
+      }
+    }
+  });
+
+  bindChartScrollInteractions("spendLiveScrollWrapper", "spendLiveSlider", "spendLiveRangeLabel", () => FILTERED_ROWS.length);
+  bindChartScrollInteractions("arrScrollWrapper", "arrSlider", "arrRangeLabel", () => FILTERED_ROWS.length);
+  requestAnimationFrame(() => {
+    syncChartSliderState("spendLiveScrollWrapper", "spendLiveSlider", "spendLiveRangeLabel", totalGLs);
+    syncChartSliderState("arrScrollWrapper", "arrSlider", "arrRangeLabel", totalGLs);
   });
 }
 
@@ -915,7 +1185,6 @@ function openDrilldownModal(glKey) {
     </div>
   `;
 
-  // Roaster sellers mapped to main sheet - refined cohort table
   const roasterBody = document.getElementById("modal-roaster-body");
   if (row.roasterSellers.length === 0) {
     roasterBody.innerHTML = `<tr><td colspan="7" class="py-4 px-3 text-center text-slate-500">No sellers mapped under ${row.name} in Roaster subsheet.</td></tr>`;
@@ -937,7 +1206,6 @@ function openDrilldownModal(glKey) {
     }).join("");
   }
 
-  // HIT 2 Handover sellers table
   const hitsBody = document.getElementById("modal-hits-body");
   if (row.hitSellers.length === 0) {
     hitsBody.innerHTML = `<tr><td colspan="4" class="py-4 px-3 text-center text-slate-500">No HIT 2 handovers recorded for ${row.name} in the current month.</td></tr>`;
@@ -1021,7 +1289,7 @@ function saveCustomSheetId() {
   }
 }
 
-// Export Leaderboard to CSV
+// Export Leaderboard to CSV (respects current column sort order)
 function exportToCSV() {
   const headers = ["GL", "GM", "Hits Achieved", "Hits Target", "Hits %", "Base Incentive %", "Roaster Sellers", "ARR Achieved", "ARR Target", "ARR %", "ARR Multiplier", "Spend/Live %", "S/L Multiplier", "NPS", "NPS Multiplier", "Final Incentive % (* Prediction)"];
   const lines = [headers.join(",")];
@@ -1141,7 +1409,6 @@ async function refreshAllData() {
   }
 }
 
-// Render Cohort Reference Card on Init
 function renderCohortRef() {
   const el = document.getElementById("cohort-ref-list");
   const cohorts = window.APP_CONFIG.COHORT_ARR_TARGETS;
@@ -1152,6 +1419,10 @@ function renderCohortRef() {
     </div>
   `).join("");
 }
+
+window.addEventListener("resize", () => {
+  if (FILTERED_ROWS.length > 0) renderCharts();
+});
 
 document.addEventListener("DOMContentLoaded", () => {
   renderCohortRef();

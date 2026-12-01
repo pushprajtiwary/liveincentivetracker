@@ -75,6 +75,7 @@ body {
   border: 1px solid rgba(59, 130, 246, 0.35);
 }
 
+/* Custom Scrollbar */
 ::-webkit-scrollbar {
   width: 7px;
   height: 7px;
@@ -93,6 +94,37 @@ body {
   background: #3b4d6b;
 }
 
+/* Chart Horizontal Scroll Viewport */
+.chart-scroll-viewport {
+  overflow-x: auto;
+  overflow-y: hidden;
+  cursor: grab;
+  scrollbar-width: thin;
+  scrollbar-color: #334155 #0b111e;
+}
+
+.chart-scroll-viewport:active {
+  cursor: grabbing;
+}
+
+.chart-scroll-viewport::-webkit-scrollbar {
+  height: 6px;
+}
+
+.chart-scroll-viewport::-webkit-scrollbar-track {
+  background: #0b111e;
+  border-radius: 999px;
+}
+
+.chart-scroll-viewport::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 999px;
+}
+
+.chart-scroll-viewport::-webkit-scrollbar-thumb:hover {
+  background: #3b82f6;
+}
+
 .data-table th {
   position: sticky;
   top: 0;
@@ -105,6 +137,39 @@ body {
   color: #94a3b8;
   border-bottom: 1px solid var(--border-strong);
   white-space: nowrap;
+}
+
+.data-table th.sortable-th {
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.data-table th.sortable-th:hover {
+  color: #f8fafc;
+  background-color: #131d31;
+}
+
+.data-table th.sortable-th.sort-active {
+  color: #60a5fa;
+  background-color: #111b2e;
+}
+
+.sort-indicator {
+  display: inline-block;
+  margin-left: 4px;
+  font-size: 0.68rem;
+  opacity: 0.45;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+
+.sortable-th:hover .sort-indicator {
+  opacity: 0.85;
+}
+
+.sortable-th.sort-active .sort-indicator {
+  opacity: 1;
+  color: #60a5fa;
 }
 
 .data-table td {
@@ -148,4 +213,19 @@ input[type="range"]::-webkit-slider-thumb {
   background: #3b82f6;
   cursor: pointer;
   border: 2px solid #f8fafc;
+}
+
+/* Compact X-Axis Chart Slider */
+input[type="range"].chart-axis-slider {
+  height: 5px;
+  background: #1e293b;
+}
+
+input[type="range"].chart-axis-slider::-webkit-slider-thumb {
+  width: 28px;
+  height: 12px;
+  border-radius: 999px;
+  background: #3b82f6;
+  border: 1.5px solid #e2e8f0;
+  box-shadow: 0 0 8px rgba(59, 130, 246, 0.45);
 }

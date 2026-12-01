@@ -1,6 +1,6 @@
 {
   "name": "1-5k-live-monthly-metrics-tracker",
-  "version": "1.5.0",
+  "version": "1.7.0",
   "private": true,
   "description": "1-5K Live Monthly Metrics Tracker connected to Google Sheets for ShopDeck / BlitzScale",
   "scripts": {

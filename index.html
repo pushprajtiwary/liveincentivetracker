@@ -182,7 +182,7 @@
       </div>
     </section>
 
-    <!-- KPI Summary Cards (Hits -> Cohort ARR -> Avg Spend / Live -> Avg NPS -> Final Incentive *) -->
+    <!-- KPI Summary Cards -->
     <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
       <div class="glass-card p-4">
         <div class="flex items-center justify-between text-xs text-slate-400 font-medium">
@@ -220,7 +220,6 @@
         <div class="mt-1 text-[11px] text-slate-500">Qualifier threshold: &ge; 60%</div>
       </div>
 
-      <!-- Avg NPS Card (placed right before Final Incentive *) -->
       <div class="glass-card p-4">
         <div class="flex items-center justify-between text-xs text-slate-400 font-medium">
           <span>Avg NPS</span>
@@ -256,51 +255,76 @@
       </div>
     </section>
 
-    <!-- Two-Color Fulfillment Line Charts Section -->
+    <!-- Two-Color Interactive Sliding Line Charts Section -->
     <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      <!-- Chart 1: Hits Fulfillment -->
-      <div class="glass-card p-5">
-        <div class="flex items-center justify-between mb-3">
+      <!-- Chart 1: Avg Spend / Live (Current Date) vs Spend / Live of Every GL -->
+      <div class="glass-card p-5 flex flex-col">
+        <div class="flex flex-wrap items-start justify-between gap-2 mb-3">
           <div>
-            <h3 class="text-sm font-bold text-white">Hits Fulfillment Curve (Target vs Achieved)</h3>
-            <p class="text-xs text-slate-400">Two-color fulfillment comparison across Growth Leads</p>
+            <h3 class="text-sm font-bold text-white">Avg Spend / Live vs Individual GL Spend / Live</h3>
+            <p class="text-xs text-slate-400">Y-Axis: Avg Spend/Live (%) · X-Axis: Individual GL Spend/Live (%) across all GLs</p>
           </div>
           <div class="flex items-center gap-3 text-xs">
-            <span class="flex items-center gap-1.5 text-emerald-400"><span class="w-2.5 h-0.5 bg-emerald-400 inline-block"></span>Achieved</span>
-            <span class="flex items-center gap-1.5 text-blue-400"><span class="w-2.5 h-0.5 bg-blue-400 inline-block"></span>Target</span>
+            <span class="flex items-center gap-1.5 text-emerald-400"><span class="w-2.5 h-0.5 bg-emerald-400 inline-block"></span>GL Spend/Live</span>
+            <span class="flex items-center gap-1.5 text-blue-400"><span class="w-2.5 h-0.5 bg-blue-400 inline-block"></span>Current Avg (<span id="chart-sl-avg-badge">0.0%</span>)</span>
           </div>
         </div>
-        <div class="h-64">
-          <canvas id="hitsFulfillmentChart"></canvas>
+
+        <!-- Horizontally Sliding Chart Viewport -->
+        <div id="spendLiveScrollWrapper" class="chart-scroll-viewport w-full">
+          <div id="spendLiveInnerCanvas" class="h-64 relative" style="min-width: 100%;">
+            <canvas id="spendLiveChart"></canvas>
+          </div>
+        </div>
+
+        <!-- Interactive X-Axis Slider Control -->
+        <div class="mt-3 pt-2.5 border-t border-slate-800/80 flex items-center gap-3">
+          <button type="button" onclick="nudgeChartScroll('spendLiveScrollWrapper', -240)" class="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs flex items-center justify-center shrink-0" title="Slide Left">&lsaquo;</button>
+          <input id="spendLiveSlider" type="range" min="0" max="100" value="0" oninput="onChartSliderInput('spendLiveScrollWrapper', this.value)" class="chart-axis-slider flex-1 cursor-pointer" aria-label="Slide Spend/Live X-Axis" />
+          <button type="button" onclick="nudgeChartScroll('spendLiveScrollWrapper', 240)" class="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs flex items-center justify-center shrink-0" title="Slide Right">&rsaquo;</button>
+          <span id="spendLiveRangeLabel" class="text-[11px] text-slate-400 tabular-nums shrink-0">All GLs</span>
         </div>
       </div>
 
-      <!-- Chart 2: Cohort ARR Fulfillment -->
-      <div class="glass-card p-5">
-        <div class="flex items-center justify-between mb-3">
+      <!-- Chart 2: Total Cohort ARR vs ARR Achievement of Every GL -->
+      <div class="glass-card p-5 flex flex-col">
+        <div class="flex flex-wrap items-start justify-between gap-2 mb-3">
           <div>
-            <h3 class="text-sm font-bold text-white">Cohort ARR Fulfillment Curve (Target vs Achieved)</h3>
-            <p class="text-xs text-slate-400">Sum of average_arr_inr vs Roaster Cohort M0–M6 benchmark</p>
+            <h3 class="text-sm font-bold text-white">Total Cohort ARR vs ARR Achievement (Every GL)</h3>
+            <p class="text-xs text-slate-400">Y-Axis: Total Cohort ARR · X-Axis: ARR Achievement (average_arr_inr) per GL</p>
           </div>
           <div class="flex items-center gap-3 text-xs">
-            <span class="flex items-center gap-1.5 text-emerald-400"><span class="w-2.5 h-0.5 bg-emerald-400 inline-block"></span>ARR Achieved</span>
-            <span class="flex items-center gap-1.5 text-blue-400"><span class="w-2.5 h-0.5 bg-blue-400 inline-block"></span>ARR Target</span>
+            <span class="flex items-center gap-1.5 text-emerald-400"><span class="w-2.5 h-0.5 bg-emerald-400 inline-block"></span>ARR Achievement</span>
+            <span class="flex items-center gap-1.5 text-blue-400"><span class="w-2.5 h-0.5 bg-blue-400 inline-block"></span>Total Cohort ARR</span>
           </div>
         </div>
-        <div class="h-64">
-          <canvas id="arrFulfillmentChart"></canvas>
+
+        <!-- Horizontally Sliding Chart Viewport -->
+        <div id="arrScrollWrapper" class="chart-scroll-viewport w-full">
+          <div id="arrInnerCanvas" class="h-64 relative" style="min-width: 100%;">
+            <canvas id="arrFulfillmentChart"></canvas>
+          </div>
+        </div>
+
+        <!-- Interactive X-Axis Slider Control -->
+        <div class="mt-3 pt-2.5 border-t border-slate-800/80 flex items-center gap-3">
+          <button type="button" onclick="nudgeChartScroll('arrScrollWrapper', -240)" class="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs flex items-center justify-center shrink-0" title="Slide Left">&lsaquo;</button>
+          <input id="arrSlider" type="range" min="0" max="100" value="0" oninput="onChartSliderInput('arrScrollWrapper', this.value)" class="chart-axis-slider flex-1 cursor-pointer" aria-label="Slide Cohort ARR X-Axis" />
+          <button type="button" onclick="nudgeChartScroll('arrScrollWrapper', 240)" class="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs flex items-center justify-center shrink-0" title="Slide Right">&rsaquo;</button>
+          <span id="arrRangeLabel" class="text-[11px] text-slate-400 tabular-nums shrink-0">All GLs</span>
         </div>
       </div>
     </section>
 
-    <!-- Main GL Incentive Leaderboard Table -->
+    <!-- Main GL Incentive Leaderboard Table (Sortable Columns) -->
     <section class="glass-card overflow-hidden">
       <div class="p-4 sm:p-5 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 class="text-base font-bold text-white">Growth Lead Incentive Leaderboard</h2>
-          <p class="text-xs text-slate-400">Mapped via Roaster subsheet · Click any GL row to inspect seller cohort ARR &amp; current month HIT 2 handovers</p>
+          <p class="text-xs text-slate-400">Mapped via Roaster subsheet · Click any column header to sort ascending/descending, or click a GL row to inspect sellers</p>
         </div>
         <div class="flex items-center gap-2">
+          <span id="table-sort-status" class="text-[11px] text-slate-400 hidden sm:inline">Sorted by: Final Incentive (Desc)</span>
           <button onclick="exportToCSV()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 transition">
             Export CSV
           </button>
@@ -312,20 +336,44 @@
           <thead>
             <tr>
               <th class="py-3 px-4">#</th>
-              <th class="py-3 px-4">GL (Roaster)</th>
-              <th class="py-3 px-4">GM / Team</th>
-              <th class="py-3 px-4 text-right">Hits (Ach / Tgt)</th>
-              <th class="py-3 px-4 text-right">Hits %</th>
-              <th class="py-3 px-4 text-right">Base %</th>
-              <th class="py-3 px-4 text-right">Roaster Sellers</th>
-              <th class="py-3 px-4 text-right">ARR (Ach / Tgt)</th>
-              <th class="py-3 px-4 text-center">ARR Mult</th>
-              <th class="py-3 px-4 text-right">Spend/Live</th>
-              <th class="py-3 px-4 text-center">S/L Mult</th>
-              <th class="py-3 px-4 text-right">NPS</th>
-              <th class="py-3 px-4 text-center">NPS Mult</th>
-              <th class="py-3 px-4 text-right" title="* Prediction: Subject to month-end qualifier audit">
-                Final Incentive <span class="text-amber-400">*</span>
+              <th class="py-3 px-4 sortable-th" data-sort-key="name" onclick="toggleTableSort('name')">
+                GL (Roaster)<span class="sort-indicator" id="sort-ind-name">⇅</span>
+              </th>
+              <th class="py-3 px-4 sortable-th" data-sort-key="gm" onclick="toggleTableSort('gm')">
+                GM / Team<span class="sort-indicator" id="sort-ind-gm">⇅</span>
+              </th>
+              <th class="py-3 px-4 text-right sortable-th" data-sort-key="hitsAchieved" onclick="toggleTableSort('hitsAchieved')">
+                Hits (Ach / Tgt)<span class="sort-indicator" id="sort-ind-hitsAchieved">⇅</span>
+              </th>
+              <th class="py-3 px-4 text-right sortable-th" data-sort-key="hitsPct" onclick="toggleTableSort('hitsPct')">
+                Hits %<span class="sort-indicator" id="sort-ind-hitsPct">⇅</span>
+              </th>
+              <th class="py-3 px-4 text-right sortable-th" data-sort-key="baseIncentivePct" onclick="toggleTableSort('baseIncentivePct')">
+                Base %<span class="sort-indicator" id="sort-ind-baseIncentivePct">⇅</span>
+              </th>
+              <th class="py-3 px-4 text-right sortable-th" data-sort-key="roasterSellers" onclick="toggleTableSort('roasterSellers')">
+                Roaster Sellers<span class="sort-indicator" id="sort-ind-roasterSellers">⇅</span>
+              </th>
+              <th class="py-3 px-4 text-right sortable-th" data-sort-key="arrAchieved" onclick="toggleTableSort('arrAchieved')">
+                ARR (Ach / Tgt)<span class="sort-indicator" id="sort-ind-arrAchieved">⇅</span>
+              </th>
+              <th class="py-3 px-4 text-center sortable-th" data-sort-key="arrMult" onclick="toggleTableSort('arrMult')">
+                ARR Mult<span class="sort-indicator" id="sort-ind-arrMult">⇅</span>
+              </th>
+              <th class="py-3 px-4 text-right sortable-th" data-sort-key="spendLivePct" onclick="toggleTableSort('spendLivePct')">
+                Spend/Live<span class="sort-indicator" id="sort-ind-spendLivePct">⇅</span>
+              </th>
+              <th class="py-3 px-4 text-center sortable-th" data-sort-key="slMult" onclick="toggleTableSort('slMult')">
+                S/L Mult<span class="sort-indicator" id="sort-ind-slMult">⇅</span>
+              </th>
+              <th class="py-3 px-4 text-right sortable-th" data-sort-key="npsScore" onclick="toggleTableSort('npsScore')">
+                NPS<span class="sort-indicator" id="sort-ind-npsScore">⇅</span>
+              </th>
+              <th class="py-3 px-4 text-center sortable-th" data-sort-key="npsMult" onclick="toggleTableSort('npsMult')">
+                NPS Mult<span class="sort-indicator" id="sort-ind-npsMult">⇅</span>
+              </th>
+              <th class="py-3 px-4 text-right sortable-th sort-active" data-sort-key="finalIncentivePct" onclick="toggleTableSort('finalIncentivePct')" title="* Prediction: Subject to month-end qualifier audit">
+                Final Incentive <span class="text-amber-400">*</span><span class="sort-indicator" id="sort-ind-finalIncentivePct">▼</span>
               </th>
             </tr>
           </thead>
