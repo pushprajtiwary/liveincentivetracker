@@ -1,5 +1,7 @@
 // 1-5K Live Monthly Metrics Tracker Engine
-// Uses Roaster subsheet as the primary GL <-> GM and Seller ID <-> GL mapping logic.
+// Primary GL <-> GM and Seller ID <-> GL mapping via Roaster subsheet.
+// ARR Achieved = sum(average_arr_inr) from ARR Achieved subsheet for the GL/GC.
+// ARR Target = sum of Cohort ARR Targets (M0-M6) for all sellers tagged under the GL in Roaster (mapped to main sheet - refined).
 
 let RAW_DATA = {
   target: [],
@@ -32,6 +34,28 @@ function displayName(str) {
 function normId(str) {
   if (!str) return "";
   return String(str).trim().toLowerCase();
+}
+
+// Resilient column getter (matches case-insensitively with collapsed spaces, or falls back to positional index)
+function getCol(row, candidates, fallbackIndex = -1) {
+  if (!row) return "";
+  for (const name of candidates) {
+    if (row[name] !== undefined && row[name] !== null && String(row[name]).trim() !== "") {
+      return row[name];
+    }
+  }
+  const normalizedCandidates = candidates.map(c => normName(c).replace(/_/g, " "));
+  for (const [k, v] of Object.entries(row)) {
+    if (k.startsWith("__col_")) continue;
+    const nk = normName(k).replace(/_/g, " ");
+    if (normalizedCandidates.includes(nk) && v !== undefined && v !== null && String(v).trim() !== "") {
+      return v;
+    }
+  }
+  if (fallbackIndex >= 0 && row[`__col_${fallbackIndex}`] !== undefined) {
+    return row[`__col_${fallbackIndex}`];
+  }
+  return "";
 }
 
 function parseNumber(val) {
@@ -95,9 +119,18 @@ function getCohortArrTarget(cohortRaw) {
   return 0;
 }
 
+// Known header tokens to detect when row 0 is a literal header row in gviz responses
+const HEADER_TOKENS = new Set([
+  "seller id", "seller_id", "seller name", "gl", "gm", "target",
+  "account name", "cohort _month", "cohort_month", "status", "internal _poc",
+  "hit_week", "hit date", "gl name", "gm name", "gc", "nps",
+  "arr_sum_current_month", "average_arr_inr", "assigned_accounts",
+  "monthly_avg_daily_spend_live_percent"
+]);
+
 // Fetch a single tab via Google Visualization API (gviz/tq)
 async function fetchSheetTabGviz(spreadsheetId, tabName) {
-  const url = `https://docs.google.com/spreadsheets/d/${spreadsheetId}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(tabName)}`;
+  const url = `https://docs.google.com/spreadsheets/d/${spreadsheetId}/gviz/tq?tqx=out:json&headers=1&sheet=${encodeURIComponent(tabName)}`;
   const headers = {};
   if (googleAccessToken) {
     headers["Authorization"] = `Bearer ${googleAccessToken}`;
@@ -119,12 +152,43 @@ async function fetchSheetTabGviz(spreadsheetId, tabName) {
     throw new Error(json.errors?.[0]?.detailed_message || `Query error for ${tabName}`);
   }
 
-  const cols = (json.table.cols || []).map((c, idx) => (c.label || c.id || `col_${idx}`).trim());
-  const rows = (json.table.rows || []).map(r => {
+  const rawCols = json.table.cols || [];
+  let rawRows = json.table.rows || [];
+
+  let colNames = rawCols.map((c, idx) => (c.label || "").trim());
+
+  // If gviz returned blank labels OR row 0 contains literal header strings, promote row 0 to headers
+  if (rawRows.length > 0) {
+    const firstRowVals = (rawRows[0].c || []).map(cell =>
+      cell && cell.v !== null ? String(cell.v).trim().toLowerCase() : ""
+    );
+    const row0IsHeader = firstRowVals.some(v => HEADER_TOKENS.has(v));
+    const missingLabels = colNames.every(lbl => !lbl);
+
+    if (missingLabels || row0IsHeader) {
+      colNames = rawCols.map((c, idx) => {
+        const cellVal = rawRows[0].c && rawRows[0].c[idx] && rawRows[0].c[idx].v !== null
+          ? String(rawRows[0].c[idx].v).trim()
+          : "";
+        return cellVal || colNames[idx] || c.id || `col_${idx}`;
+      });
+      rawRows = rawRows.slice(1);
+    }
+  }
+
+  colNames = colNames.map((name, idx) => name || rawCols[idx]?.id || `col_${idx}`);
+
+  const rows = rawRows.map(r => {
     const obj = {};
     (r.c || []).forEach((cell, idx) => {
-      const colName = cols[idx] || `col_${idx}`;
-      obj[colName] = cell ? (cell.f !== undefined && cell.v !== null && typeof cell.v === "string" && cell.v.startsWith("Date(") ? cell.v : (cell.v !== null ? cell.v : "")) : "";
+      const colName = colNames[idx] || `col_${idx}`;
+      const val = cell
+        ? (cell.f !== undefined && cell.v !== null && typeof cell.v === "string" && cell.v.startsWith("Date(")
+            ? cell.v
+            : (cell.v !== null ? cell.v : ""))
+        : "";
+      obj[colName] = val;
+      obj[`__col_${idx}`] = val;
     });
     return obj;
   });
@@ -231,7 +295,7 @@ function loadFallbackSnapshot() {
   ];
 }
 
-// Core Incentive Calculation Engine using Roaster GL Mapping Logic
+// Core Incentive Calculation Engine
 function computeIncentives() {
   const currentMonthKey = getCurrentMonthKey();
 
@@ -239,15 +303,26 @@ function computeIncentives() {
   // Roaster lookup tables: Seller Id -> { glKey, glName, gmName } and GL Key -> GM Name
   const roasterSellerToGl = new Map();
   const roasterGlToGm = new Map();
+  // Secondary lookup from main sheet - refined (Internal _POC -> GM) only if a GL is missing from Roaster
+  const mainPocToGm = new Map();
+
+  RAW_DATA.mainRefined.forEach(row => {
+    const pocKey = normName(getCol(row, ["Internal _POC", "Internal_POC", "Internal POC", "GL"], 5));
+    const gmDisp = displayName(getCol(row, ["GM", "GM Name"], 6));
+    if (pocKey && gmDisp && normName(gmDisp) !== "gm" && !mainPocToGm.has(pocKey)) {
+      mainPocToGm.set(pocKey, gmDisp);
+    }
+  });
 
   function ensureGL(rawName, gmHint = "") {
     const key = normName(rawName);
-    if (!key) return null;
+    if (!key || key === "gl" || key === "internal _poc" || key === "internal_poc" || key === "gc") return null;
+    const resolvedGm = roasterGlToGm.get(key) || displayName(gmHint) || mainPocToGm.get(key) || "";
     if (!glMap.has(key)) {
       glMap.set(key, {
         key,
         name: displayName(rawName),
-        gm: displayName(gmHint) || roasterGlToGm.get(key) || "",
+        gm: resolvedGm,
         hitsTarget: 0,
         hitsAchieved: 0,
         hitSellers: [],
@@ -259,40 +334,44 @@ function computeIncentives() {
         npsScore: null,
         npsRatingsCount: 0
       });
-    } else if (!glMap.get(key).gm) {
-      glMap.get(key).gm = displayName(gmHint) || roasterGlToGm.get(key) || "";
+    } else if (resolvedGm && !glMap.get(key).gm) {
+      glMap.get(key).gm = resolvedGm;
     }
     return glMap.get(key);
   }
 
-  // 0. Build primary GL & GM mapping from Roaster subsheet (Seller Id -> GL, GM)
+  // 0. Build primary GL & GM mapping from Roaster subsheet (Col A: Seller Id, Col B: Seller Name, Col C: GL, Col D: GM)
   RAW_DATA.roaster.forEach(row => {
-    const rawSellerId = String(row["Seller Id"] || row["Seller ID"] || "").trim();
+    const rawSellerId = String(getCol(row, ["Seller Id", "Seller ID"], 0)).trim();
     const sidNorm = normId(rawSellerId);
-    const glRaw = row["GL"];
-    const gmRaw = row["GM"];
+    if (sidNorm === "seller id") return;
+
+    const glRaw = getCol(row, ["GL", "GL Name", "Internal _POC", "GC"], 2);
+    const gmRaw = getCol(row, ["GM", "GM Name", "Team"], 3);
     const glKey = normName(glRaw);
     const gmDisp = displayName(gmRaw);
 
-    if (glKey && gmDisp && !roasterGlToGm.has(glKey)) {
-      roasterGlToGm.set(glKey, gmDisp);
+    if (glKey && glKey !== "gl" && gmDisp && normName(gmDisp) !== "gm") {
+      if (!roasterGlToGm.has(glKey)) {
+        roasterGlToGm.set(glKey, gmDisp);
+      }
     }
-    if (sidNorm && glKey) {
+    if (sidNorm && glKey && glKey !== "gl") {
       roasterSellerToGl.set(sidNorm, {
         glKey,
         glName: displayName(glRaw),
-        gmName: gmDisp
+        gmName: roasterGlToGm.get(glKey) || gmDisp
       });
     }
-    if (glKey) {
-      ensureGL(glRaw, gmDisp);
+    if (glKey && glKey !== "gl") {
+      ensureGL(glRaw, roasterGlToGm.get(glKey) || gmDisp);
     }
   });
 
-  // 1. Load Targets from Target subsheet
+  // 1. Load Targets from Target subsheet (Col A: GL, Col B: Target)
   RAW_DATA.target.forEach(row => {
-    const glName = row["GL"] || row["gl"] || Object.values(row)[0];
-    const tgt = parseNumber(row["Target"] || row["target"] || Object.values(row)[1]);
+    const glName = getCol(row, ["GL", "gl"], 0);
+    const tgt = parseNumber(getCol(row, ["Target", "target"], 1));
     const entry = ensureGL(glName);
     if (entry && !isNaN(tgt)) {
       entry.hitsTarget = tgt;
@@ -300,65 +379,88 @@ function computeIncentives() {
   });
 
   // 2. Calculate Hits Achieved from HIT 2 Handover in Current Month
-  // Uses Roaster Seller ID -> GL mapping first, falling back to HIT 2 Handover GL Name
   RAW_DATA.hit2Handover.forEach(row => {
-    const rawSellerId = String(row["Seller ID"] || row["Seller Id"] || "").trim();
+    const rawSellerId = String(getCol(row, ["Seller ID", "Seller Id"], 2)).trim();
     const sidNorm = normId(rawSellerId);
-    if (!sidNorm) return;
+    if (!sidNorm || sidNorm === "seller id") return;
 
-    const mInfo = parseMonthKey(row["HIT Date"]);
+    const mInfo = parseMonthKey(getCol(row, ["HIT Date"], 1));
     if (!mInfo || mInfo.key !== currentMonthKey) return;
 
     const roasterMatch = roasterSellerToGl.get(sidNorm);
-    const resolvedGlName = roasterMatch ? roasterMatch.glName : (row["GL Name"] || row["GL"]);
-    const resolvedGmName = roasterMatch ? roasterMatch.gmName : (row["GM Name"] || "");
+    const resolvedGlName = roasterMatch ? roasterMatch.glName : getCol(row, ["GL Name", "GL"], 4);
+    const resolvedGmName = roasterMatch ? roasterMatch.gmName : getCol(row, ["GM Name", "GM"], 5);
     if (!resolvedGlName) return;
 
     const entry = ensureGL(resolvedGlName, resolvedGmName);
     if (entry) {
       entry.hitsAchieved += 1;
       entry.hitSellers.push({
-        hitDate: row["HIT Date"] || "--",
+        hitDate: getCol(row, ["HIT Date"], 1) || "--",
         sellerId: rawSellerId,
-        sellerName: row["Seller Name"] || "--",
-        hitType: row["Objective/Subjective"] || "Objective hit"
+        sellerName: getCol(row, ["Seller Name"], 3) || "--",
+        hitType: getCol(row, ["Objective/Subjective"], 13) || "Objective hit"
       });
     }
   });
 
-  // 3. Index ARR Achieved by seller_id
+  // 3. Process ARR Achieved subsheet (Col A: seller_id, Col B: gc, Col E: average_arr_inr)
+  // Sums average_arr_inr per seller and per GL/GC (Internal _POC = GC = GL)
   const arrBySellerId = new Map();
-  RAW_DATA.arrAchieved.forEach(row => {
-    const sid = normId(row["seller_id"] || row["Seller Id"]);
-    const avgArr = parseNumber(row["average_arr_inr"]);
-    if (!sid || isNaN(avgArr)) return;
-    arrBySellerId.set(sid, (arrBySellerId.get(sid) || 0) + avgArr);
+  const arrByGlKey = new Map();
+  const seenArrSellerPairs = new Set();
+
+  RAW_DATA.arrAchieved.forEach((row, idx) => {
+    const sid = normId(getCol(row, ["seller_id", "Seller Id", "Seller ID"], 0));
+    if (sid === "seller_id" || sid === "seller id") return;
+
+    const gcRaw = getCol(row, ["gc", "GC", "GL", "Internal _POC"], 1);
+    const avgArr = parseNumber(getCol(row, ["average_arr_inr", "Average ARR INR", "average arr inr"], 4));
+    if (isNaN(avgArr)) return;
+
+    if (sid) {
+      arrBySellerId.set(sid, (arrBySellerId.get(sid) || 0) + avgArr);
+    }
+
+    // Resolve GL key: prefer gc column on ARR Achieved (since Internal_POC = GC = GL), fallback to Roaster seller mapping
+    const gcKeyFromCol = normName(gcRaw);
+    const roasterMatch = sid ? roasterSellerToGl.get(sid) : null;
+    const resolvedGlKey = (gcKeyFromCol && gcKeyFromCol !== "gc")
+      ? gcKeyFromCol
+      : (roasterMatch ? roasterMatch.glKey : "");
+
+    if (resolvedGlKey) {
+      const dedupKey = sid ? `${resolvedGlKey}::${sid}` : `${resolvedGlKey}::row_${idx}`;
+      if (!seenArrSellerPairs.has(dedupKey)) {
+        seenArrSellerPairs.add(dedupKey);
+        arrByGlKey.set(resolvedGlKey, (arrByGlKey.get(resolvedGlKey) || 0) + avgArr);
+      }
+    }
   });
 
   // 4. Index main sheet - refined by Seller Id to retrieve Cohort _month & Status
   const mainRefinedBySellerId = new Map();
   RAW_DATA.mainRefined.forEach(row => {
-    const sid = normId(row["Seller Id"] || row["Seller ID"]);
-    if (!sid) return;
+    const sid = normId(getCol(row, ["Seller Id", "Seller ID"], 0));
+    if (!sid || sid === "seller id") return;
     mainRefinedBySellerId.set(sid, {
-      cohort: String(row["Cohort _month"] || row["Cohort_month"] || "").trim().toUpperCase(),
-      status: String(row["Status"] || "").trim(),
-      accountName: String(row["Account Name"] || "").trim(),
-      internalPoc: String(row["Internal _POC"] || row["Internal_POC"] || "").trim()
+      cohort: String(getCol(row, ["Cohort _month", "Cohort_month", "Cohort month"], 3)).trim().toUpperCase(),
+      status: String(getCol(row, ["Status"], 4)).trim(),
+      accountName: String(getCol(row, ["Account Name"], 1)).trim(),
+      internalPoc: String(getCol(row, ["Internal _POC", "Internal_POC"], 5)).trim()
     });
   });
 
-  // 5. Select Seller IDs from Roaster subsheet & map to main sheet - refined for Cohort _month
-  // Internal_POC = GC = GL
+  // 5. Calculate ARR Target: Sum cohort ARR target (M0-M6) for all sellers tagged under each GL in Roaster
   const seenRoasterPairs = new Set();
   RAW_DATA.roaster.forEach(row => {
-    const rawSellerId = String(row["Seller Id"] || row["Seller ID"] || "").trim();
+    const rawSellerId = String(getCol(row, ["Seller Id", "Seller ID"], 0)).trim();
     const sidNorm = normId(rawSellerId);
-    if (!sidNorm) return;
+    if (!sidNorm || sidNorm === "seller id") return;
 
     const mainInfo = mainRefinedBySellerId.get(sidNorm) || {};
-    const glRaw = row["GL"] || mainInfo.internalPoc;
-    const gmRaw = row["GM"] || "";
+    const glRaw = getCol(row, ["GL", "GL Name", "Internal _POC"], 2) || mainInfo.internalPoc;
+    const gmRaw = getCol(row, ["GM", "GM Name"], 3);
     const entry = ensureGL(glRaw, gmRaw);
     if (!entry) return;
 
@@ -366,7 +468,7 @@ function computeIncentives() {
     if (seenRoasterPairs.has(pairKey)) return;
     seenRoasterPairs.add(pairKey);
 
-    const sellerName = String(row["Seller Name"] || mainInfo.accountName || "--").trim();
+    const sellerName = String(getCol(row, ["Seller Name"], 1) || mainInfo.accountName || "--").trim();
     const cohortRaw = mainInfo.cohort || "";
     const statusRaw = mainInfo.status || "Not in Main Sheet";
 
@@ -374,7 +476,6 @@ function computeIncentives() {
     const sellerArrAchieved = arrBySellerId.get(sidNorm) || 0;
 
     entry.arrTarget += sellerArrTarget;
-    entry.arrAchieved += sellerArrAchieved;
     entry.roasterSellers.push({
       sellerId: rawSellerId,
       sellerName,
@@ -385,10 +486,17 @@ function computeIncentives() {
     });
   });
 
+  // Assign total ARR Achieved (sum of average_arr_inr from ARR Achieved subsheet) to each GL
+  glMap.forEach(entry => {
+    const gcSum = arrByGlKey.get(entry.key) || 0;
+    const roasterSellerSum = entry.roasterSellers.reduce((acc, s) => acc + s.arrAchieved, 0);
+    entry.arrAchieved = gcSum > 0 ? gcSum : roasterSellerSum;
+  });
+
   // 6. Spend / Live from SpendbyLive
   RAW_DATA.spendByLive.forEach(row => {
-    const gcKey = normName(row["gc"] || row["GC"]);
-    const pct = parseNumber(row["monthly_avg_daily_spend_live_percent"]);
+    const gcKey = normName(getCol(row, ["gc", "GC", "GL"], 0));
+    const pct = parseNumber(getCol(row, ["monthly_avg_daily_spend_live_percent"], 3));
     if (gcKey && glMap.has(gcKey) && !isNaN(pct)) {
       const entry = glMap.get(gcKey);
       entry.spendLivePct = pct;
@@ -398,19 +506,24 @@ function computeIncentives() {
 
   // 7. NPS from NPS subsheet
   RAW_DATA.nps.forEach(row => {
-    const gcKey = normName(row["gc"] || row["GC"]);
+    const gcKey = normName(getCol(row, ["gc", "GC", "GL"], 0));
     if (gcKey && glMap.has(gcKey)) {
       const entry = glMap.get(gcKey);
-      const npsVal = parseNumber(row["nps"]);
-      const ratingsCount = parseNumber(row["sellers_with_rating"]) || 0;
+      const rawNps = getCol(row, ["nps", "NPS"], 6);
+      const npsVal = parseNumber(rawNps);
+      const ratingsCount = parseNumber(getCol(row, ["sellers_with_rating"], 2)) || 0;
       entry.npsRatingsCount = ratingsCount;
-      entry.npsScore = (!isNaN(npsVal) && row["nps"] !== "") ? npsVal : null;
+      entry.npsScore = (!isNaN(npsVal) && String(rawNps).trim() !== "") ? npsVal : null;
     }
   });
 
   // 8. Apply Exact Multiplier Rules
   const results = [];
   glMap.forEach(entry => {
+    if (!entry.gm && roasterGlToGm.has(entry.key)) {
+      entry.gm = roasterGlToGm.get(entry.key);
+    }
+
     const hitsPct = entry.hitsTarget > 0 ? (entry.hitsAchieved / entry.hitsTarget) * 100 : 0;
     const baseIncentivePct = hitsPct < 50 ? 0 : 25 * (hitsPct / 100);
 
@@ -503,14 +616,17 @@ function populateFilterOptions() {
   // 2. GM / Team dropdown from Roaster-mapped GLs
   const gmSelect = document.getElementById("gm-filter");
   const prevGm = gmSelect.value;
-  const gmSet = new Set();
+  const gmMap = new Map();
   COMPUTED_ROWS.forEach(r => {
-    if (r.gm) gmSet.add(r.gm);
+    if (r.gm) {
+      const k = normName(r.gm);
+      if (!gmMap.has(k)) gmMap.set(k, r.gm);
+    }
   });
-  const sortedGms = Array.from(gmSet).sort((a, b) => a.localeCompare(b));
+  const sortedGms = Array.from(gmMap.entries()).sort((a, b) => a[1].localeCompare(b[1]));
   gmSelect.innerHTML = `<option value="ALL">All GMs (${sortedGms.length})</option>` +
-    sortedGms.map(g => `<option value="${normName(g)}">${g}</option>`).join("");
-  if (prevGm && (prevGm === "ALL" || sortedGms.some(g => normName(g) === prevGm))) {
+    sortedGms.map(([k, lbl]) => `<option value="${k}">${lbl}</option>`).join("");
+  if (prevGm && (prevGm === "ALL" || gmMap.has(prevGm))) {
     gmSelect.value = prevGm;
   } else {
     gmSelect.value = "ALL";
@@ -731,7 +847,7 @@ function renderTable() {
       <tr onclick="openDrilldownModal('${r.key.replace(/'/g, "\\'")}')">
         <td class="py-3 px-4 text-slate-500 font-medium">${idx + 1}</td>
         <td class="py-3 px-4 font-semibold text-white">${r.name}</td>
-        <td class="py-3 px-4 text-slate-400">${r.gm || "—"}</td>
+        <td class="py-3 px-4 text-slate-300">${r.gm || "—"}</td>
         <td class="py-3 px-4 text-right font-medium text-slate-200">${r.hitsAchieved} <span class="text-slate-500">/ ${r.hitsTarget}</span></td>
         <td class="py-3 px-4 text-right ${hitsBadge}">${r.hitsPct.toFixed(0)}%</td>
         <td class="py-3 px-4 text-right font-semibold text-blue-300">${r.baseIncentivePct.toFixed(2)}%</td>
