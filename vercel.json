@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "name": "shopdeck-live-incentive-tracker",
+  "name": "1-5k-live-monthly-metrics-tracker",
   "headers": [
     {
       "source": "/(.*)",

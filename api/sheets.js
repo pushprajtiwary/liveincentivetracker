@@ -1,6 +1,4 @@
 // Vercel Serverless Function: Fetches all required tabs via Google Sheets API v4
-// Useful when keeping an API key on the server instead of exposing it client-side.
-
 export default async function handler(req, res) {
   const spreadsheetId = process.env.SPREADSHEET_ID || "11gX3aZIzRUSjXj6O7cPUaq50JOpEneh6xVfCv3s4D2M";
   const apiKey = process.env.GOOGLE_SHEETS_API_KEY;

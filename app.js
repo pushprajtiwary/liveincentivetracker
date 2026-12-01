@@ -1,5 +1,5 @@
-// ShopDeck Live Incentive Tracker Engine
-// Connects live to Google Sheets, computes Hits, Cohort ARR (M0-M6), Spend/Live & NPS multipliers
+// 1-5K Live Monthly Metrics Tracker Engine
+// Uses Roaster subsheet as the primary GL <-> GM and Seller ID <-> GL mapping logic.
 
 let RAW_DATA = {
   target: [],
@@ -18,14 +18,14 @@ let arrChartInstance = null;
 let googleAccessToken = null;
 let isLiveConnected = false;
 
-// Normalize GL / GC names across tabs (handles double spaces & casing)
+// Normalize GL / GC / GM names across tabs (handles double spaces & casing)
 function normName(str) {
   if (!str) return "";
   return String(str).trim().replace(/\s+/g, " ").toLowerCase();
 }
 
 function displayName(str) {
-  if (!str) return "Unknown";
+  if (!str) return "";
   return String(str).trim().replace(/\s+/g, " ");
 }
 
@@ -50,15 +50,14 @@ function formatNum(val, decimals = 0) {
   });
 }
 
-// Parse date string from HIT 2 Handover (e.g. "Apr 4 2026", "May 22 2026", "2026-12-01")
+// Parse date string from HIT 2 Handover
 function parseMonthKey(dateVal) {
   if (!dateVal) return null;
-  // Handle Google gviz Date(YYYY,M,D) format
   if (typeof dateVal === "string" && dateVal.startsWith("Date(")) {
     const parts = dateVal.replace("Date(", "").replace(")", "").split(",").map(Number);
     if (parts.length >= 2) {
       const y = parts[0];
-      const m = parts[1]; // 0-indexed in gviz Date()
+      const m = parts[1];
       const dt = new Date(y, m, 1);
       return {
         key: `${y}-${String(m + 1).padStart(2, "0")}`,
@@ -83,6 +82,19 @@ function getCurrentMonthKey() {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 }
 
+function getCohortArrTarget(cohortRaw) {
+  if (!cohortRaw) return 0;
+  const clean = String(cohortRaw).trim().toUpperCase();
+  if (window.APP_CONFIG.COHORT_ARR_TARGETS[clean] !== undefined) {
+    return window.APP_CONFIG.COHORT_ARR_TARGETS[clean];
+  }
+  const mMatch = clean.match(/^M(\d+)$/);
+  if (mMatch && parseInt(mMatch[1], 10) > 6) {
+    return window.APP_CONFIG.DEFAULT_HIGHER_COHORT_TARGET;
+  }
+  return 0;
+}
+
 // Fetch a single tab via Google Visualization API (gviz/tq)
 async function fetchSheetTabGviz(spreadsheetId, tabName) {
   const url = `https://docs.google.com/spreadsheets/d/${spreadsheetId}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(tabName)}`;
@@ -95,7 +107,6 @@ async function fetchSheetTabGviz(spreadsheetId, tabName) {
     throw new Error(`HTTP ${resp.status} fetching ${tabName}`);
   }
   const text = await resp.text();
-  // Detect HTML login redirect when sheet is private
   if (text.trim().startsWith("<!DOCTYPE html") || text.includes("accounts.google.com")) {
     throw new Error("AUTH_REQUIRED");
   }
@@ -138,6 +149,19 @@ function loadFallbackSnapshot() {
     { GL: "Sankhajit Ghosh", Target: 2 }
   ];
 
+  RAW_DATA.roaster = [
+    { "Seller Id": "68d4dc36317e68f10ea3cfc9", "Seller Name": "Timeless beauty secrets", GL: "Harshita Gupta", GM: "Aashirbad Sabat" },
+    { "Seller Id": "69a287a747394b986d0db901", "Seller Name": "tierra", GL: "Harshita Gupta", GM: "Aashirbad Sabat" },
+    { "Seller Id": "69284d44bfa1a3612fb6b797", "Seller Name": "Shoppers Duniya", GL: "Hardik Grover", GM: "Yash Sureshbhai" },
+    { "Seller Id": "6933e6ff15410aaf7f5dbe94", "Seller Name": "Vinh fashion", GL: "Hardik Grover", GM: "Yash Sureshbhai" },
+    { "Seller Id": "6954c95af39bb4204a8ff47c", "Seller Name": "Balomel", GL: "Shivam Kumar", GM: "Aashirbad Sabat" },
+    { "Seller Id": "684d0d3c9d2fa47255ab9f6c", "Seller Name": "silkbhagalpuri", GL: "Jitu Raj", GM: "Aashirbad Sabat" },
+    { "Seller Id": "69b79e6ed48db88f8a452805", "Seller Name": "Disigo Jewels", GL: "LEHAR GUPTA", GM: "Priyanshu Nandan" },
+    { "Seller Id": "6938333b3d736ff18f67420e", "Seller Name": "ivoria", GL: "Naina Kumari", GM: "Umesh Sahu" },
+    { "Seller Id": "699f141fe3b403e118972401", "Seller Name": "The worship shop", GL: "Shivon Bansal", GM: "Vatsal Sharma" },
+    { "Seller Id": "69733854317e68f10eb20117", "Seller Name": "Laenzy", GL: "Sankhajit Ghosh", GM: "Aastha Jha" }
+  ];
+
   const curMonth = new Date().toLocaleDateString("en-US", { month: "short", year: "numeric" });
   RAW_DATA.hit2Handover = [
     { "HIT Date": curMonth, "Seller ID": "69a287a747394b986d0db901", "Seller Name": "tierra", "GL Name": "Harshita Gupta", "GM Name": "Aashirbad Sabat", "Objective/Subjective": "Objective hit" },
@@ -149,43 +173,33 @@ function loadFallbackSnapshot() {
     { "HIT Date": curMonth, "Seller ID": "69a57abb7f10bf02a5d48393", "Seller Name": "EVERETHNIC", "GL Name": "Shivam Kumar", "GM Name": "Aashirbad Sabat", "Objective/Subjective": "Objective hit" },
     { "HIT Date": curMonth, "Seller ID": "684d0d3c9d2fa47255ab9f6c", "Seller Name": "silkbhagalpuri", "GL Name": "Jitu Raj", "GM Name": "Aashirbad Sabat", "Objective/Subjective": "Objective hit" },
     { "HIT Date": curMonth, "Seller ID": "69b79e6ed48db88f8a452805", "Seller Name": "Disigo Jewels", "GL Name": "LEHAR GUPTA", "GM Name": "Priyanshu Nandan", "Objective/Subjective": "Objective hit" },
-    { "HIT Date": curMonth, "Seller ID": "6938333b3d736ff18f67420e", "Seller Name": "ivoria", "GL Name": "Naina Kumari", "GM Name": "Umesh Sahu", "Objective/Subjective": "Objective hit" },
-    { "HIT Date": curMonth, "Seller ID": "699f141fe3b403e118972401", "Seller Name": "The worship shop", "GL Name": "Shivon Bansal", "GM Name": "Vatsal Sharma", "Objective/Subjective": "Objective hit" },
-    { "HIT Date": curMonth, "Seller ID": "69733854317e68f10eb20117", "Seller Name": "Laenzy", "GL Name": "Sankhajit Ghosh", "GM Name": "Aastha Jha", "Objective/Subjective": "Objective hit" }
+    { "HIT Date": curMonth, "Seller ID": "6938333b3d736ff18f67420e", "Seller Name": "ivoria", "GL Name": "Naina Kumari", "GM Name": "Umesh Sahu", "Objective/Subjective": "Objective hit" }
   ];
 
   RAW_DATA.mainRefined = [
-    { "Seller Id": "s_hg_1", "Account Name": "Aura Botanics", "Cohort _month": "M2", "Status": "Hit in progress", "Internal _POC": "Harshita Gupta", "GM": "Aashirbad Sabat" },
-    { "Seller Id": "s_hg_2", "Account Name": "Veda Handlooms", "Cohort _month": "M4", "Status": "Hit in progress", "Internal _POC": "Harshita Gupta", "GM": "Aashirbad Sabat" },
-    { "Seller Id": "s_hd_1", "Account Name": "Urban Craft Co", "Cohort _month": "M1", "Status": "Hit in progress", "Internal _POC": "Hardik Grover", "GM": "Yash Sureshbhai" },
-    { "Seller Id": "s_hd_2", "Account Name": "Zest Living", "Cohort _month": "M3", "Status": "Hit in progress", "Internal _POC": "Hardik Grover", "GM": "Yash Sureshbhai" },
-    { "Seller Id": "s_sk_1", "Account Name": "Kala Niketan", "Cohort _month": "M2", "Status": "Hit in progress", "Internal _POC": "Shivam Kumar", "GM": "Aashirbad Sabat" },
-    { "Seller Id": "s_sk_2", "Account Name": "Mitti Studio", "Cohort _month": "M5", "Status": "Hit in progress", "Internal _POC": "Shivam Kumar", "GM": "Aashirbad Sabat" },
-    { "Seller Id": "s_jr_1", "Account Name": "Bhagalpur Silk Works", "Cohort _month": "M3", "Status": "Hit in progress", "Internal _POC": "Jitu Raj", "GM": "Aashirbad Sabat" },
-    { "Seller Id": "s_lg_1", "Account Name": "Disigo Fine Jewels", "Cohort _month": "M1", "Status": "Hit in progress", "Internal _POC": "LEHAR GUPTA", "GM": "Priyanshu Nandan" },
-    { "Seller Id": "s_nk_1", "Account Name": "Ivoria Home", "Cohort _month": "M2", "Status": "Hit in progress", "Internal _POC": "Naina Kumari", "GM": "Umesh Sahu" },
-    { "Seller Id": "s_pj_1", "Account Name": "Jayesh Enterprise", "Cohort _month": "M4", "Status": "Hit in progress", "Internal _POC": "Patil Jayesh", "GM": "Yash Sureshbhai" },
-    { "Seller Id": "699f141fe3b403e118972401", "Account Name": "The worship shop", "Cohort _month": "M6", "Status": "Hit in progress", "Internal _POC": "Shivon Bansal", "GM": "Vatsal Sharma" },
-    { "Seller Id": "69733854317e68f10eb20117", "Account Name": "Laenzy", "Cohort _month": "M5", "Status": "Hit in progress", "Internal _POC": "Sankhajit Ghosh", "GM": "Aastha Jha" },
-    { "Seller Id": "s_dt_1", "Account Name": "Devesh Mart", "Cohort _month": "M0", "Status": "Hit in progress", "Internal _POC": "Devesh Tripathi", "GM": "Umesh Sahu" },
-    { "Seller Id": "s_sau_1", "Account Name": "Saurabh Organics", "Cohort _month": "M3", "Status": "Hit in progress", "Internal _POC": "Saurabh Kumar", "GM": "Aastha Jha" }
+    { "Seller Id": "68d4dc36317e68f10ea3cfc9", "Account Name": "Timeless beauty secrets", "Cohort _month": "M2", "Status": "Hit in progress", "Internal _POC": "Harshita Gupta" },
+    { "Seller Id": "69a287a747394b986d0db901", "Account Name": "tierra", "Cohort _month": "M4", "Status": "Hit in progress", "Internal _POC": "Harshita Gupta" },
+    { "Seller Id": "69284d44bfa1a3612fb6b797", "Account Name": "Shoppers Duniya", "Cohort _month": "M1", "Status": "Hit in progress", "Internal _POC": "Hardik Grover" },
+    { "Seller Id": "6933e6ff15410aaf7f5dbe94", "Account Name": "Vinh fashion", "Cohort _month": "M3", "Status": "Hit in progress", "Internal _POC": "Hardik Grover" },
+    { "Seller Id": "6954c95af39bb4204a8ff47c", "Account Name": "Balomel", "Cohort _month": "M2", "Status": "Hit in progress", "Internal _POC": "Shivam Kumar" },
+    { "Seller Id": "684d0d3c9d2fa47255ab9f6c", "Account Name": "silkbhagalpuri", "Cohort _month": "M3", "Status": "Hit in progress", "Internal _POC": "Jitu Raj" },
+    { "Seller Id": "69b79e6ed48db88f8a452805", "Account Name": "Disigo Jewels", "Cohort _month": "M1", "Status": "Hit in progress", "Internal _POC": "LEHAR GUPTA" },
+    { "Seller Id": "6938333b3d736ff18f67420e", "Account Name": "ivoria", "Cohort _month": "M2", "Status": "Hit in progress", "Internal _POC": "Naina Kumari" },
+    { "Seller Id": "699f141fe3b403e118972401", "Account Name": "The worship shop", "Cohort _month": "M6", "Status": "Hit in progress", "Internal _POC": "Shivon Bansal" },
+    { "Seller Id": "69733854317e68f10eb20117", "Account Name": "Laenzy", "Cohort _month": "M5", "Status": "Hit in progress", "Internal _POC": "Sankhajit Ghosh" }
   ];
 
   RAW_DATA.arrAchieved = [
-    { seller_id: "s_hg_1", gc: "Harshita Gupta", average_arr_inr: 7850 },
-    { seller_id: "s_hg_2", gc: "Harshita Gupta", average_arr_inr: 10420 },
-    { seller_id: "s_hd_1", gc: "Hardik Grover", average_arr_inr: 8400 },
-    { seller_id: "s_hd_2", gc: "Hardik Grover", average_arr_inr: 12100 },
-    { seller_id: "s_sk_1", gc: "Shivam Kumar", average_arr_inr: 4650 },
-    { seller_id: "s_sk_2", gc: "Shivam Kumar", average_arr_inr: 6410 },
-    { seller_id: "s_jr_1", gc: "Jitu Raj", average_arr_inr: 6120 },
-    { seller_id: "s_lg_1", gc: "LEHAR GUPTA", average_arr_inr: 4210 },
-    { seller_id: "s_nk_1", gc: "Naina Kumari", average_arr_inr: 4580 },
-    { seller_id: "s_pj_1", gc: "Patil Jayesh", average_arr_inr: 7320 },
+    { seller_id: "68d4dc36317e68f10ea3cfc9", gc: "Harshita Gupta", average_arr_inr: 7850 },
+    { seller_id: "69a287a747394b986d0db901", gc: "Harshita Gupta", average_arr_inr: 10420 },
+    { seller_id: "69284d44bfa1a3612fb6b797", gc: "Hardik Grover", average_arr_inr: 8400 },
+    { seller_id: "6933e6ff15410aaf7f5dbe94", gc: "Hardik Grover", average_arr_inr: 12100 },
+    { seller_id: "6954c95af39bb4204a8ff47c", gc: "Shivam Kumar", average_arr_inr: 4650 },
+    { seller_id: "684d0d3c9d2fa47255ab9f6c", gc: "Jitu Raj", average_arr_inr: 6120 },
+    { seller_id: "69b79e6ed48db88f8a452805", gc: "LEHAR GUPTA", average_arr_inr: 4210 },
+    { seller_id: "6938333b3d736ff18f67420e", gc: "Naina Kumari", average_arr_inr: 4580 },
     { seller_id: "699f141fe3b403e118972401", gc: "Shivon Bansal", average_arr_inr: 6890 },
-    { seller_id: "69733854317e68f10eb20117", gc: "Sankhajit Ghosh", average_arr_inr: 5950 },
-    { seller_id: "s_dt_1", gc: "Devesh Tripathi", average_arr_inr: 1620 },
-    { seller_id: "s_sau_1", gc: "Saurabh Kumar", average_arr_inr: 5110 }
+    { seller_id: "69733854317e68f10eb20117", gc: "Sankhajit Ghosh", average_arr_inr: 5950 }
   ];
 
   RAW_DATA.spendByLive = [
@@ -199,8 +213,7 @@ function loadFallbackSnapshot() {
     { gc: "Shivon Bansal", monthly_avg_daily_spend_live_percent: 72.00 },
     { gc: "Sankhajit Ghosh", monthly_avg_daily_spend_live_percent: 66.50 },
     { gc: "Devesh Tripathi", monthly_avg_daily_spend_live_percent: 68.75 },
-    { gc: "Saurabh Kumar", monthly_avg_daily_spend_live_percent: 74.20 },
-    { gc: "Sachin Srivastava", monthly_avg_daily_spend_live_percent: 5.80 }
+    { gc: "Saurabh Kumar", monthly_avg_daily_spend_live_percent: 74.20 }
   ];
 
   RAW_DATA.nps = [
@@ -218,15 +231,14 @@ function loadFallbackSnapshot() {
   ];
 }
 
-// Core Incentive Calculation Engine
+// Core Incentive Calculation Engine using Roaster GL Mapping Logic
 function computeIncentives() {
-  const selectedMonth = document.getElementById("month-filter").value;
-  const arrScope = document.getElementById("arr-scope-filter").value;
-  const cohortMap = window.APP_CONFIG.COHORT_ARR_TARGETS;
-  const defaultCohortTarget = window.APP_CONFIG.DEFAULT_HIGHER_COHORT_TARGET;
+  const currentMonthKey = getCurrentMonthKey();
 
-  // Map GL -> Target Hits
   const glMap = new Map();
+  // Roaster lookup tables: Seller Id -> { glKey, glName, gmName } and GL Key -> GM Name
+  const roasterSellerToGl = new Map();
+  const roasterGlToGm = new Map();
 
   function ensureGL(rawName, gmHint = "") {
     const key = normName(rawName);
@@ -235,11 +247,11 @@ function computeIncentives() {
       glMap.set(key, {
         key,
         name: displayName(rawName),
-        gm: displayName(gmHint),
+        gm: displayName(gmHint) || roasterGlToGm.get(key) || "",
         hitsTarget: 0,
         hitsAchieved: 0,
         hitSellers: [],
-        hipSellers: [],
+        roasterSellers: [],
         arrTarget: 0,
         arrAchieved: 0,
         spendLivePct: 0,
@@ -247,11 +259,35 @@ function computeIncentives() {
         npsScore: null,
         npsRatingsCount: 0
       });
-    } else if (gmHint && !glMap.get(key).gm) {
-      glMap.get(key).gm = displayName(gmHint);
+    } else if (!glMap.get(key).gm) {
+      glMap.get(key).gm = displayName(gmHint) || roasterGlToGm.get(key) || "";
     }
     return glMap.get(key);
   }
+
+  // 0. Build primary GL & GM mapping from Roaster subsheet (Seller Id -> GL, GM)
+  RAW_DATA.roaster.forEach(row => {
+    const rawSellerId = String(row["Seller Id"] || row["Seller ID"] || "").trim();
+    const sidNorm = normId(rawSellerId);
+    const glRaw = row["GL"];
+    const gmRaw = row["GM"];
+    const glKey = normName(glRaw);
+    const gmDisp = displayName(gmRaw);
+
+    if (glKey && gmDisp && !roasterGlToGm.has(glKey)) {
+      roasterGlToGm.set(glKey, gmDisp);
+    }
+    if (sidNorm && glKey) {
+      roasterSellerToGl.set(sidNorm, {
+        glKey,
+        glName: displayName(glRaw),
+        gmName: gmDisp
+      });
+    }
+    if (glKey) {
+      ensureGL(glRaw, gmDisp);
+    }
+  });
 
   // 1. Load Targets from Target subsheet
   RAW_DATA.target.forEach(row => {
@@ -263,95 +299,93 @@ function computeIncentives() {
     }
   });
 
-  // Enrich GM names from Roaster if available
-  RAW_DATA.roaster.forEach(row => {
-    const glName = row["GL"];
-    const gmName = row["GM"];
-    if (glName && glMap.has(normName(glName))) {
-      ensureGL(glName, gmName);
-    }
-  });
-
-  // 2. Calculate Hits Achieved from HIT 2 Handover in selected month
+  // 2. Calculate Hits Achieved from HIT 2 Handover in Current Month
+  // Uses Roaster Seller ID -> GL mapping first, falling back to HIT 2 Handover GL Name
   RAW_DATA.hit2Handover.forEach(row => {
-    const glName = row["GL Name"] || row["GL"];
-    const sellerId = String(row["Seller ID"] || row["Seller Id"] || "").trim();
-    if (!glName || !sellerId) return;
+    const rawSellerId = String(row["Seller ID"] || row["Seller Id"] || "").trim();
+    const sidNorm = normId(rawSellerId);
+    if (!sidNorm) return;
 
     const mInfo = parseMonthKey(row["HIT Date"]);
-    if (selectedMonth !== "ALL") {
-      if (!mInfo || mInfo.key !== selectedMonth) return;
-    }
+    if (!mInfo || mInfo.key !== currentMonthKey) return;
 
-    const entry = ensureGL(glName, row["GM Name"]);
+    const roasterMatch = roasterSellerToGl.get(sidNorm);
+    const resolvedGlName = roasterMatch ? roasterMatch.glName : (row["GL Name"] || row["GL"]);
+    const resolvedGmName = roasterMatch ? roasterMatch.gmName : (row["GM Name"] || "");
+    if (!resolvedGlName) return;
+
+    const entry = ensureGL(resolvedGlName, resolvedGmName);
     if (entry) {
       entry.hitsAchieved += 1;
       entry.hitSellers.push({
         hitDate: row["HIT Date"] || "--",
-        sellerId,
+        sellerId: rawSellerId,
         sellerName: row["Seller Name"] || "--",
         hitType: row["Objective/Subjective"] || "Objective hit"
       });
     }
   });
 
-  // 3. Index ARR Achieved by seller_id and by gc
+  // 3. Index ARR Achieved by seller_id
   const arrBySellerId = new Map();
-  const arrByGc = new Map();
-
   RAW_DATA.arrAchieved.forEach(row => {
     const sid = normId(row["seller_id"] || row["Seller Id"]);
-    const gcKey = normName(row["gc"] || row["GC"]);
     const avgArr = parseNumber(row["average_arr_inr"]);
-    if (isNaN(avgArr)) return;
-
-    if (sid) {
-      arrBySellerId.set(sid, (arrBySellerId.get(sid) || 0) + avgArr);
-    }
-    if (gcKey) {
-      arrByGc.set(gcKey, (arrByGc.get(gcKey) || 0) + avgArr);
-    }
+    if (!sid || isNaN(avgArr)) return;
+    arrBySellerId.set(sid, (arrBySellerId.get(sid) || 0) + avgArr);
   });
 
-  // 4. Process main sheet - refined where Status == "Hit in progress" and Internal _POC == GL
+  // 4. Index main sheet - refined by Seller Id to retrieve Cohort _month & Status
+  const mainRefinedBySellerId = new Map();
   RAW_DATA.mainRefined.forEach(row => {
-    const status = normName(row["Status"]);
-    if (status !== "hit in progress") return;
+    const sid = normId(row["Seller Id"] || row["Seller ID"]);
+    if (!sid) return;
+    mainRefinedBySellerId.set(sid, {
+      cohort: String(row["Cohort _month"] || row["Cohort_month"] || "").trim().toUpperCase(),
+      status: String(row["Status"] || "").trim(),
+      accountName: String(row["Account Name"] || "").trim(),
+      internalPoc: String(row["Internal _POC"] || row["Internal_POC"] || "").trim()
+    });
+  });
 
-    const poc = row["Internal _POC"] || row["Internal_POC"];
-    const entry = ensureGL(poc, row["GM"]);
+  // 5. Select Seller IDs from Roaster subsheet & map to main sheet - refined for Cohort _month
+  // Internal_POC = GC = GL
+  const seenRoasterPairs = new Set();
+  RAW_DATA.roaster.forEach(row => {
+    const rawSellerId = String(row["Seller Id"] || row["Seller ID"] || "").trim();
+    const sidNorm = normId(rawSellerId);
+    if (!sidNorm) return;
+
+    const mainInfo = mainRefinedBySellerId.get(sidNorm) || {};
+    const glRaw = row["GL"] || mainInfo.internalPoc;
+    const gmRaw = row["GM"] || "";
+    const entry = ensureGL(glRaw, gmRaw);
     if (!entry) return;
 
-    const sellerId = String(row["Seller Id"] || row["Seller ID"] || "").trim();
-    const accountName = row["Account Name"] || "--";
-    const cohortRaw = String(row["Cohort _month"] || row["Cohort_month"] || "").trim().toUpperCase();
+    const pairKey = `${entry.key}::${sidNorm}`;
+    if (seenRoasterPairs.has(pairKey)) return;
+    seenRoasterPairs.add(pairKey);
 
-    // Cohort ARR Target lookup (M0..M6 from photo)
-    const sellerArrTarget = cohortMap[cohortRaw] !== undefined ? cohortMap[cohortRaw] : defaultCohortTarget;
-    const sellerArrAchieved = arrBySellerId.get(normId(sellerId)) || 0;
+    const sellerName = String(row["Seller Name"] || mainInfo.accountName || "--").trim();
+    const cohortRaw = mainInfo.cohort || "";
+    const statusRaw = mainInfo.status || "Not in Main Sheet";
+
+    const sellerArrTarget = getCohortArrTarget(cohortRaw);
+    const sellerArrAchieved = arrBySellerId.get(sidNorm) || 0;
 
     entry.arrTarget += sellerArrTarget;
-    entry.hipSellers.push({
-      sellerId,
-      accountName,
+    entry.arrAchieved += sellerArrAchieved;
+    entry.roasterSellers.push({
+      sellerId: rawSellerId,
+      sellerName,
+      status: statusRaw,
       cohort: cohortRaw || "N/A",
       arrTarget: sellerArrTarget,
       arrAchieved: sellerArrAchieved
     });
   });
 
-  // Sum ARR Achieved per GL based on selected scope
-  glMap.forEach(entry => {
-    if (arrScope === "ALL_GC_SELLERS") {
-      entry.arrAchieved = arrByGc.get(entry.key) || 0;
-    } else {
-      const hipSum = entry.hipSellers.reduce((acc, s) => acc + s.arrAchieved, 0);
-      // Fallback to GC sum if seller IDs aren't matched yet
-      entry.arrAchieved = hipSum > 0 ? hipSum : (arrByGc.get(entry.key) || 0);
-    }
-  });
-
-  // 5. Spend / Live from SpendbyLive
+  // 6. Spend / Live from SpendbyLive
   RAW_DATA.spendByLive.forEach(row => {
     const gcKey = normName(row["gc"] || row["GC"]);
     const pct = parseNumber(row["monthly_avg_daily_spend_live_percent"]);
@@ -362,7 +396,7 @@ function computeIncentives() {
     }
   });
 
-  // 6. NPS from NPS subsheet
+  // 7. NPS from NPS subsheet
   RAW_DATA.nps.forEach(row => {
     const gcKey = normName(row["gc"] || row["GC"]);
     if (gcKey && glMap.has(gcKey)) {
@@ -374,32 +408,30 @@ function computeIncentives() {
     }
   });
 
-  // 7. Apply Exact Multiplier Rules
+  // 8. Apply Exact Multiplier Rules
   const results = [];
   glMap.forEach(entry => {
-    // Hits % & Base Incentive %
     const hitsPct = entry.hitsTarget > 0 ? (entry.hitsAchieved / entry.hitsTarget) * 100 : 0;
     const baseIncentivePct = hitsPct < 50 ? 0 : 25 * (hitsPct / 100);
 
-    // ARR % & Multiplier
     const arrPct = entry.arrTarget > 0 ? (entry.arrAchieved / entry.arrTarget) * 100 : 0;
     let arrMult = 0;
     let arrStatus = "Fails (<85%)";
     if (entry.arrTarget === 0) {
-      arrMult = 1;
-      arrStatus = "No HIP Sellers (1×)";
+      arrMult = 0;
+      arrStatus = "No Cohort Target (0×)";
     } else if (arrPct < 85) {
       arrMult = 0;
       arrStatus = "Fails (<85%)";
     } else if (arrPct < 150) {
       arrMult = 1;
-      arrStatus = "Qualified (1×)";
+      arrStatus = "85% – 149.9% (1×)";
     } else if (arrPct < 200) {
       arrMult = 1.25;
-      arrStatus = "1.5× Tier (1.25×)";
+      arrStatus = "(150%) – 199.9% (1.25×)";
     } else {
       arrMult = 2;
-      arrStatus = "2× Tier (2×)";
+      arrStatus = "≥ 2× (200%+) (2×)";
     }
 
     // Spend / Live Multiplier
@@ -413,10 +445,10 @@ function computeIncentives() {
       slStatus = "Fails (<60%)";
     } else if (entry.spendLivePct <= 80) {
       slMult = 1;
-      slStatus = "60–80% (1×)";
+      slStatus = "60% – 80% (1×)";
     } else {
       slMult = 1.25;
-      slStatus = ">80% (1.25×)";
+      slStatus = "> 80% (1.25×)";
     }
 
     // NPS Multiplier
@@ -425,13 +457,13 @@ function computeIncentives() {
     if (entry.npsScore !== null) {
       if (entry.npsScore > 10) {
         npsMult = 1.25;
-        npsStatus = ">10 (1.25×)";
+        npsStatus = "> 10 (1.25×)";
       } else if (entry.npsScore >= 0) {
         npsMult = 1;
-        npsStatus = "0–10 (1×)";
+        npsStatus = "0 – 10 (1×)";
       } else {
         npsMult = 0.5;
-        npsStatus = "<0 (0.5×)";
+        npsStatus = "< 0 (0.5×)";
       }
     }
 
@@ -452,64 +484,78 @@ function computeIncentives() {
     });
   });
 
-  // Sort by Final Incentive descending, then Hits Achieved descending
   results.sort((a, b) => b.finalIncentivePct - a.finalIncentivePct || b.hitsAchieved - a.hitsAchieved || a.name.localeCompare(b.name));
   COMPUTED_ROWS = results;
 }
 
-// Populate Month & GM dropdowns dynamically
+// Populate Current Month, GM/Team (from Roaster), and GL dropdown options
 function populateFilterOptions() {
+  // 1. Handover Month: Current Month only
   const monthSelect = document.getElementById("month-filter");
-  const prevMonth = monthSelect.value;
-
-  const monthsMap = new Map();
   const curKey = getCurrentMonthKey();
   const curLabel = new Date().toLocaleDateString("en-US", { month: "short", year: "numeric" });
-  monthsMap.set(curKey, `${curLabel} (Current Month)`);
+  monthSelect.innerHTML = `<option value="${curKey}">${curLabel} (Current Month)</option>`;
+  monthSelect.value = curKey;
 
-  RAW_DATA.hit2Handover.forEach(row => {
-    const mInfo = parseMonthKey(row["HIT Date"]);
-    if (mInfo && !monthsMap.has(mInfo.key)) {
-      monthsMap.set(mInfo.key, mInfo.label);
-    }
-  });
+  // Compute initial GL -> GM structure so dropdowns reflect Roaster mapping
+  computeIncentives();
 
-  const sortedMonths = Array.from(monthsMap.entries()).sort((a, b) => b[0].localeCompare(a[0]));
-  monthSelect.innerHTML = sortedMonths.map(([k, lbl]) => `<option value="${k}">${lbl}</option>`).join("") +
-    `<option value="ALL">All Months Combined</option>`;
-
-  if (prevMonth && (monthsMap.has(prevMonth) || prevMonth === "ALL")) {
-    monthSelect.value = prevMonth;
-  } else {
-    monthSelect.value = curKey;
-  }
-
-  // Populate GM Filter
+  // 2. GM / Team dropdown from Roaster-mapped GLs
   const gmSelect = document.getElementById("gm-filter");
   const prevGm = gmSelect.value;
-  const gms = new Set();
-  RAW_DATA.target.forEach(r => { if (r.GM) gms.add(displayName(r.GM)); });
-  RAW_DATA.mainRefined.forEach(r => { if (r.GM) gms.add(displayName(r.GM)); });
-  RAW_DATA.roaster.forEach(r => { if (r.GM) gms.add(displayName(r.GM)); });
-
-  const sortedGms = Array.from(gms).filter(Boolean).sort();
+  const gmSet = new Set();
+  COMPUTED_ROWS.forEach(r => {
+    if (r.gm) gmSet.add(r.gm);
+  });
+  const sortedGms = Array.from(gmSet).sort((a, b) => a.localeCompare(b));
   gmSelect.innerHTML = `<option value="ALL">All GMs (${sortedGms.length})</option>` +
     sortedGms.map(g => `<option value="${normName(g)}">${g}</option>`).join("");
-  if (prevGm) gmSelect.value = prevGm;
+  if (prevGm && (prevGm === "ALL" || sortedGms.some(g => normName(g) === prevGm))) {
+    gmSelect.value = prevGm;
+  } else {
+    gmSelect.value = "ALL";
+  }
+
+  // 3. GL dropdown (filtered by selected GM if applicable)
+  populateGlDropdown();
+}
+
+function populateGlDropdown() {
+  const gmFilter = document.getElementById("gm-filter").value;
+  const glSelect = document.getElementById("gl-filter");
+  const prevGl = glSelect.value;
+
+  const glCandidates = COMPUTED_ROWS
+    .filter(r => gmFilter === "ALL" || normName(r.gm) === gmFilter)
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  glSelect.innerHTML = `<option value="ALL">All GLs (${glCandidates.length})</option>` +
+    glCandidates.map(r => `<option value="${r.key}">${r.name}</option>`).join("");
+
+  if (prevGl && (prevGl === "ALL" || glCandidates.some(r => r.key === prevGl))) {
+    glSelect.value = prevGl;
+  } else {
+    glSelect.value = "ALL";
+  }
+}
+
+function onGmFilterChange() {
+  populateGlDropdown();
+  applyFiltersAndRender();
 }
 
 function applyFiltersAndRender() {
   computeIncentives();
 
   const gmFilter = document.getElementById("gm-filter").value;
+  const glFilter = document.getElementById("gl-filter").value;
   const qualFilter = document.getElementById("qual-filter").value;
-  const searchStr = normName(document.getElementById("gl-search").value);
 
   FILTERED_ROWS = COMPUTED_ROWS.filter(row => {
     if (gmFilter !== "ALL" && normName(row.gm) !== gmFilter) return false;
+    if (glFilter !== "ALL" && row.key !== glFilter) return false;
     if (qualFilter === "QUALIFIED" && row.finalIncentivePct <= 0) return false;
     if (qualFilter === "DISQUALIFIED" && row.finalIncentivePct > 0) return false;
-    if (searchStr && !row.key.includes(searchStr)) return false;
     return true;
   });
 
@@ -521,8 +567,6 @@ function applyFiltersAndRender() {
 function renderKPIs() {
   const rows = FILTERED_ROWS;
   const totalGLs = rows.length;
-  const qualifiedCount = rows.filter(r => r.finalIncentivePct > 0).length;
-  const qualRate = totalGLs > 0 ? (qualifiedCount / totalGLs) * 100 : 0;
 
   const totalHitsAch = rows.reduce((s, r) => s + r.hitsAchieved, 0);
   const totalHitsTgt = rows.reduce((s, r) => s + r.hitsTarget, 0);
@@ -531,7 +575,7 @@ function renderKPIs() {
   const totalArrAch = rows.reduce((s, r) => s + r.arrAchieved, 0);
   const totalArrTgt = rows.reduce((s, r) => s + r.arrTarget, 0);
   const arrPct = totalArrTgt > 0 ? (totalArrAch / totalArrTgt) * 100 : 0;
-  const totalHipSellers = rows.reduce((s, r) => s + r.hipSellers.length, 0);
+  const totalRoasterSellers = rows.reduce((s, r) => s + r.roasterSellers.length, 0);
 
   const slRows = rows.filter(r => r.hasSpendLive);
   const avgSl = slRows.length > 0 ? slRows.reduce((s, r) => s + r.spendLivePct, 0) / slRows.length : 0;
@@ -540,10 +584,6 @@ function renderKPIs() {
   const avgInc = totalGLs > 0 ? rows.reduce((s, r) => s + r.finalIncentivePct, 0) / totalGLs : 0;
   const maxInc = totalGLs > 0 ? Math.max(...rows.map(r => r.finalIncentivePct)) : 0;
 
-  document.getElementById("kpi-qualified-count").textContent = qualifiedCount;
-  document.getElementById("kpi-total-gls").textContent = totalGLs;
-  document.getElementById("kpi-qual-rate").textContent = `${qualRate.toFixed(0)}% Qual`;
-
   document.getElementById("kpi-hits-achieved").textContent = formatNum(totalHitsAch);
   document.getElementById("kpi-hits-target").textContent = formatNum(totalHitsTgt);
   document.getElementById("kpi-hits-pct").textContent = `${hitsPct.toFixed(1)}%`;
@@ -551,7 +591,7 @@ function renderKPIs() {
   document.getElementById("kpi-arr-achieved").textContent = formatNum(Math.round(totalArrAch));
   document.getElementById("kpi-arr-target").textContent = formatNum(Math.round(totalArrTgt));
   document.getElementById("kpi-arr-pct").textContent = `${arrPct.toFixed(1)}%`;
-  document.getElementById("kpi-hip-sellers").textContent = `${totalHipSellers} Hit in progress sellers`;
+  document.getElementById("kpi-roaster-sellers").textContent = `${totalRoasterSellers} Roaster sellers mapped`;
 
   document.getElementById("kpi-avg-sl").textContent = `${avgSl.toFixed(1)}%`;
   document.getElementById("kpi-sl-pass").textContent = `${slPassCount}/${slRows.length} ≥ 60%`;
@@ -695,14 +735,14 @@ function renderTable() {
         <td class="py-3 px-4 text-right font-medium text-slate-200">${r.hitsAchieved} <span class="text-slate-500">/ ${r.hitsTarget}</span></td>
         <td class="py-3 px-4 text-right ${hitsBadge}">${r.hitsPct.toFixed(0)}%</td>
         <td class="py-3 px-4 text-right font-semibold text-blue-300">${r.baseIncentivePct.toFixed(2)}%</td>
-        <td class="py-3 px-4 text-right text-slate-300">${r.hipSellers.length}</td>
+        <td class="py-3 px-4 text-right text-slate-300">${r.roasterSellers.length}</td>
         <td class="py-3 px-4 text-right ${arrBadge}">${formatNum(Math.round(r.arrAchieved))} <span class="text-slate-500">/ ${formatNum(Math.round(r.arrTarget))}</span></td>
         <td class="py-3 px-4 text-center"><span class="px-2 py-0.5 rounded-md text-[11px] font-semibold ${getMultBadgeClass(r.arrMult)}">${r.arrMult}×</span></td>
         <td class="py-3 px-4 text-right text-slate-200">${slDisplay}</td>
         <td class="py-3 px-4 text-center"><span class="px-2 py-0.5 rounded-md text-[11px] font-semibold ${getMultBadgeClass(r.slMult)}">${r.slMult}×</span></td>
         <td class="py-3 px-4 text-right text-slate-200">${npsDisplay}</td>
         <td class="py-3 px-4 text-center"><span class="px-2 py-0.5 rounded-md text-[11px] font-semibold ${getMultBadgeClass(r.npsMult, true)}">${r.npsMult}×</span></td>
-        <td class="py-3 px-4 text-right"><span class="px-2.5 py-1 rounded-lg text-xs ${finalClass}">${r.finalIncentivePct.toFixed(2)}%</span></td>
+        <td class="py-3 px-4 text-right"><span class="px-2.5 py-1 rounded-lg text-xs ${finalClass}">${r.finalIncentivePct.toFixed(2)}% <span class="text-amber-400">*</span></span></td>
       </tr>
     `;
   }).join("");
@@ -714,7 +754,7 @@ function openDrilldownModal(glKey) {
   if (!row) return;
 
   document.getElementById("modal-gl-name").textContent = row.name;
-  document.getElementById("modal-gl-subtitle").textContent = `GM: ${row.gm || "N/A"} · ${row.hipSellers.length} Hit in Progress Sellers · ${row.hitsAchieved} Month Handovers`;
+  document.getElementById("modal-gl-subtitle").textContent = `GM / Team: ${row.gm || "N/A"} · ${row.roasterSellers.length} Roaster Sellers Mapped · ${row.hitsAchieved} Current Month Handovers`;
 
   document.getElementById("modal-formula-strip").innerHTML = `
     <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
@@ -738,24 +778,25 @@ function openDrilldownModal(glKey) {
       <div class="text-[11px] text-slate-500">${row.npsStatus}</div>
     </div>
     <div class="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3">
-      <div class="text-emerald-300 font-medium">Final Incentive</div>
+      <div class="text-emerald-300 font-medium">Final Incentive <span class="text-amber-400">*</span></div>
       <div class="text-lg font-extrabold text-emerald-400 tabular-nums mt-0.5">${row.finalIncentivePct.toFixed(2)}%</div>
-      <div class="text-[11px] text-emerald-300/70">Unlocked Payout %</div>
+      <div class="text-[10px] text-amber-300/90">* Live prediction</div>
     </div>
   `;
 
-  // Hit in Progress sellers table
-  const hipBody = document.getElementById("modal-hip-body");
-  if (row.hipSellers.length === 0) {
-    hipBody.innerHTML = `<tr><td colspan="6" class="py-4 px-3 text-center text-slate-500">No sellers in "Hit in progress" status mapped to ${row.name} in main sheet - refined.</td></tr>`;
+  // Roaster sellers mapped to main sheet - refined cohort table
+  const roasterBody = document.getElementById("modal-roaster-body");
+  if (row.roasterSellers.length === 0) {
+    roasterBody.innerHTML = `<tr><td colspan="7" class="py-4 px-3 text-center text-slate-500">No sellers mapped under ${row.name} in Roaster subsheet.</td></tr>`;
   } else {
-    hipBody.innerHTML = row.hipSellers.map(s => {
+    roasterBody.innerHTML = row.roasterSellers.map(s => {
       const pct = s.arrTarget > 0 ? (s.arrAchieved / s.arrTarget) * 100 : 0;
       const pctCls = pct >= 85 ? "text-emerald-400 font-semibold" : "text-rose-400";
       return `
         <tr>
           <td class="py-2 px-3 font-mono text-[11px] text-slate-400">${s.sellerId}</td>
-          <td class="py-2 px-3 text-white font-medium">${s.accountName}</td>
+          <td class="py-2 px-3 text-white font-medium">${s.sellerName}</td>
+          <td class="py-2 px-3 text-slate-300">${s.status}</td>
           <td class="py-2 px-3"><span class="px-2 py-0.5 rounded bg-slate-800 text-blue-300 font-semibold">${s.cohort}</span></td>
           <td class="py-2 px-3 text-right text-slate-300">${formatNum(s.arrTarget)}</td>
           <td class="py-2 px-3 text-right text-white font-medium">${formatNum(Math.round(s.arrAchieved))}</td>
@@ -768,7 +809,7 @@ function openDrilldownModal(glKey) {
   // HIT 2 Handover sellers table
   const hitsBody = document.getElementById("modal-hits-body");
   if (row.hitSellers.length === 0) {
-    hitsBody.innerHTML = `<tr><td colspan="4" class="py-4 px-3 text-center text-slate-500">No HIT 2 handovers recorded for ${row.name} in the selected month.</td></tr>`;
+    hitsBody.innerHTML = `<tr><td colspan="4" class="py-4 px-3 text-center text-slate-500">No HIT 2 handovers recorded for ${row.name} in the current month.</td></tr>`;
   } else {
     hitsBody.innerHTML = row.hitSellers.map(h => `
       <tr>
@@ -821,7 +862,7 @@ function runSimulator() {
     <div class="flex justify-between"><span>Spend / Live Multiplier (${sl}%):</span><span class="font-bold text-amber-400">${slMult}×</span></div>
     <div class="flex justify-between"><span>NPS Multiplier (${nps}):</span><span class="font-bold text-cyan-400">${npsMult}×</span></div>
     <div class="pt-2 border-t border-slate-800 flex justify-between items-center text-sm">
-      <span class="font-bold text-white">Simulated Final Incentive:</span>
+      <span class="font-bold text-white">Simulated Final Incentive <span class="text-amber-400">*</span>:</span>
       <span class="text-xl font-extrabold ${finalPct > 0 ? "text-emerald-400" : "text-rose-400"}">${finalPct.toFixed(2)}%</span>
     </div>
   `;
@@ -851,7 +892,7 @@ function saveCustomSheetId() {
 
 // Export Leaderboard to CSV
 function exportToCSV() {
-  const headers = ["GL", "GM", "Hits Achieved", "Hits Target", "Hits %", "Base Incentive %", "HIP Sellers", "ARR Achieved", "ARR Target", "ARR %", "ARR Multiplier", "Spend/Live %", "S/L Multiplier", "NPS", "NPS Multiplier", "Final Incentive %"];
+  const headers = ["GL", "GM", "Hits Achieved", "Hits Target", "Hits %", "Base Incentive %", "Roaster Sellers", "ARR Achieved", "ARR Target", "ARR %", "ARR Multiplier", "Spend/Live %", "S/L Multiplier", "NPS", "NPS Multiplier", "Final Incentive % (* Prediction)"];
   const lines = [headers.join(",")];
   FILTERED_ROWS.forEach(r => {
     lines.push([
@@ -861,7 +902,7 @@ function exportToCSV() {
       r.hitsTarget,
       r.hitsPct.toFixed(1),
       r.baseIncentivePct.toFixed(2),
-      r.hipSellers.length,
+      r.roasterSellers.length,
       Math.round(r.arrAchieved),
       Math.round(r.arrTarget),
       r.arrPct.toFixed(1),
@@ -877,7 +918,7 @@ function exportToCSV() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `ShopDeck_Incentive_Tracker_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.download = `1-5K_Live_Monthly_Metrics_${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
 }
 
@@ -894,7 +935,6 @@ function triggerGoogleSignIn() {
     callback: async (tokenResponse) => {
       if (tokenResponse && tokenResponse.access_token) {
         googleAccessToken = tokenResponse.access_token;
-        // Verify domain restriction (@shopdeck.com or @blitzscale.co)
         try {
           const userResp = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
             headers: { Authorization: `Bearer ${googleAccessToken}` }
@@ -925,6 +965,7 @@ async function refreshAllData() {
   const connText = document.getElementById("connection-text");
   const connBadge = document.getElementById("connection-badge");
   const banner = document.getElementById("sync-banner");
+  const headerSync = document.getElementById("header-last-sync");
 
   refreshIcon.classList.add("animate-spin");
   connText.textContent = "Syncing Sheet...";
@@ -940,7 +981,7 @@ async function refreshAllData() {
       fetchSheetTabGviz(sheetId, T.NPS),
       fetchSheetTabGviz(sheetId, T.ARR_ACHIEVED),
       fetchSheetTabGviz(sheetId, T.SPEND_BY_LIVE),
-      fetchSheetTabGviz(sheetId, T.ROASTER).catch(() => [])
+      fetchSheetTabGviz(sheetId, T.ROASTER)
     ]);
 
     RAW_DATA = { target, mainRefined, hit2Handover, nps, arrAchieved, spendByLive, roaster };
@@ -949,7 +990,7 @@ async function refreshAllData() {
     connBadge.className = "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/30";
     connText.textContent = "Live Google Sheet";
     banner.classList.add("hidden");
-    document.getElementById("kpi-last-sync").textContent = `Live synced: ${new Date().toLocaleTimeString()}`;
+    headerSync.textContent = `Synced ${new Date().toLocaleTimeString()}`;
   } catch (err) {
     console.warn("Live Google Sheet fetch fallback:", err.message);
     isLiveConnected = false;
@@ -961,7 +1002,7 @@ async function refreshAllData() {
     if (window.APP_CONFIG.GOOGLE_CLIENT_ID) {
       document.getElementById("google-auth-btn").classList.remove("hidden");
     }
-    document.getElementById("kpi-last-sync").textContent = "Preview mode (Click Configure)";
+    headerSync.textContent = "Snapshot Mode";
   } finally {
     refreshIcon.classList.remove("animate-spin");
     populateFilterOptions();

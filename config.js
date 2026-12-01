@@ -1,7 +1,6 @@
-// ShopDeck Live Incentive Tracker Configuration
+// 1-5K Live Monthly Metrics Tracker Configuration
 window.APP_CONFIG = {
   SPREADSHEET_ID: "11gX3aZIzRUSjXj6O7cPUaq50JOpEneh6xVfCv3s4D2M",
-  SHEET_URL: "https://docs.google.com/spreadsheets/d/11gX3aZIzRUSjXj6O7cPUaq50JOpEneh6xVfCv3s4D2M/edit",
   ALLOWED_DOMAINS: ["shopdeck.com", "blitzscale.co"],
   // Optional: Add Google OAuth Client ID if sheet is restricted to @shopdeck.com / @blitzscale.co
   GOOGLE_CLIENT_ID: "",
@@ -26,6 +25,6 @@ window.APP_CONFIG = {
     M5: 6971,
     M6: 7435
   },
-  // Fallback for M7+ cohorts if encountered in Hit in progress
+  // Fallback for M7+ cohorts if encountered in main sheet - refined
   DEFAULT_HIGHER_COHORT_TARGET: 7435
 };

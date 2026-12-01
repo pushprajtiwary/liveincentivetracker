@@ -1,4 +1,4 @@
-/* ShopDeck Live Incentive Tracker - Executive Dark Theme */
+/* 1-5K Live Monthly Metrics Tracker - Executive Dark Theme */
 :root {
   --bg-primary: #090d16;
   --bg-secondary: #0f1624;
@@ -10,9 +10,7 @@
   --text-secondary: #94a3b8;
   --text-muted: #64748b;
   --accent-blue: #3b82f6;
-  --accent-blue-glow: rgba(59, 130, 246, 0.2);
   --accent-emerald: #10b981;
-  --accent-emerald-glow: rgba(16, 185, 129, 0.18);
   --accent-amber: #f59e0b;
   --accent-rose: #f43f5e;
   --accent-purple: #8b5cf6;
@@ -35,7 +33,6 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Glass Card */
 .glass-card {
   background: linear-gradient(180deg, rgba(19, 28, 46, 0.92) 0%, rgba(15, 22, 36, 0.96) 100%);
   border: 1px solid var(--border-subtle);
@@ -48,7 +45,6 @@ body {
   border-color: var(--border-strong);
 }
 
-/* Status Pills & Badges */
 .badge-qual {
   background: rgba(16, 185, 129, 0.14);
   color: #34d399;
@@ -79,7 +75,6 @@ body {
   border: 1px solid rgba(59, 130, 246, 0.35);
 }
 
-/* Custom Scrollbar */
 ::-webkit-scrollbar {
   width: 7px;
   height: 7px;
@@ -98,7 +93,6 @@ body {
   background: #3b4d6b;
 }
 
-/* Table Styling */
 .data-table th {
   position: sticky;
   top: 0;
@@ -127,7 +121,6 @@ body {
   background-color: rgba(59, 130, 246, 0.08);
 }
 
-/* Pulse live indicator */
 @keyframes pulse-dot {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.45; transform: scale(1.25); }
@@ -137,7 +130,6 @@ body {
   animation: pulse-dot 2s infinite ease-in-out;
 }
 
-/* Range Slider Styling */
 input[type="range"] {
   -webkit-appearance: none;
   appearance: none;
