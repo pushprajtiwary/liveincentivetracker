@@ -182,8 +182,8 @@
       </div>
     </section>
 
-    <!-- KPI Summary Cards -->
-    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+    <!-- KPI Summary Cards (Hits -> Cohort ARR -> Avg Spend / Live -> Avg NPS -> Final Incentive *) -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
       <div class="glass-card p-4">
         <div class="flex items-center justify-between text-xs text-slate-400 font-medium">
           <span>Total Hits (Achieved / Target)</span>
@@ -218,6 +218,19 @@
           <span class="text-xs text-slate-400">team avg</span>
         </div>
         <div class="mt-1 text-[11px] text-slate-500">Qualifier threshold: &ge; 60%</div>
+      </div>
+
+      <!-- Avg NPS Card (placed right before Final Incentive *) -->
+      <div class="glass-card p-4">
+        <div class="flex items-center justify-between text-xs text-slate-400 font-medium">
+          <span>Avg NPS</span>
+          <span class="px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-400 font-semibold tabular-nums" id="kpi-nps-boost">0 &gt; 10</span>
+        </div>
+        <div class="mt-2 flex items-baseline gap-2 tabular-nums">
+          <span class="text-2xl font-extrabold text-cyan-400" id="kpi-avg-nps">—</span>
+          <span class="text-xs text-slate-400" id="kpi-nps-rated-label">rated avg</span>
+        </div>
+        <div class="mt-1 text-[11px] text-slate-500">Boost threshold: &gt; 10 (1.25&times;)</div>
       </div>
 
       <div class="glass-card p-4 border-emerald-500/30">
@@ -280,7 +293,7 @@
       </div>
     </section>
 
-    <!-- Main GL Incentive Leaderboard Table (No highlight banner in header) -->
+    <!-- Main GL Incentive Leaderboard Table -->
     <section class="glass-card overflow-hidden">
       <div class="p-4 sm:p-5 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>

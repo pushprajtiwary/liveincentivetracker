@@ -405,7 +405,6 @@ function computeIncentives() {
   });
 
   // 3. Process ARR Achieved subsheet (Col A: seller_id, Col B: gc, Col E: average_arr_inr)
-  // Sums average_arr_inr per seller and per GL/GC (Internal _POC = GC = GL)
   const arrBySellerId = new Map();
   const arrByGlKey = new Map();
   const seenArrSellerPairs = new Set();
@@ -422,7 +421,6 @@ function computeIncentives() {
       arrBySellerId.set(sid, (arrBySellerId.get(sid) || 0) + avgArr);
     }
 
-    // Resolve GL key: prefer gc column on ARR Achieved (since Internal_POC = GC = GL), fallback to Roaster seller mapping
     const gcKeyFromCol = normName(gcRaw);
     const roasterMatch = sid ? roasterSellerToGl.get(sid) : null;
     const resolvedGlKey = (gcKeyFromCol && gcKeyFromCol !== "gc")
@@ -603,17 +601,14 @@ function computeIncentives() {
 
 // Populate Current Month, GM/Team (from Roaster), and GL dropdown options
 function populateFilterOptions() {
-  // 1. Handover Month: Current Month only
   const monthSelect = document.getElementById("month-filter");
   const curKey = getCurrentMonthKey();
   const curLabel = new Date().toLocaleDateString("en-US", { month: "short", year: "numeric" });
   monthSelect.innerHTML = `<option value="${curKey}">${curLabel} (Current Month)</option>`;
   monthSelect.value = curKey;
 
-  // Compute initial GL -> GM structure so dropdowns reflect Roaster mapping
   computeIncentives();
 
-  // 2. GM / Team dropdown from Roaster-mapped GLs
   const gmSelect = document.getElementById("gm-filter");
   const prevGm = gmSelect.value;
   const gmMap = new Map();
@@ -632,7 +627,6 @@ function populateFilterOptions() {
     gmSelect.value = "ALL";
   }
 
-  // 3. GL dropdown (filtered by selected GM if applicable)
   populateGlDropdown();
 }
 
@@ -697,6 +691,12 @@ function renderKPIs() {
   const avgSl = slRows.length > 0 ? slRows.reduce((s, r) => s + r.spendLivePct, 0) / slRows.length : 0;
   const slPassCount = slRows.filter(r => r.spendLivePct >= 60).length;
 
+  // Avg NPS across rated GLs in current view
+  const npsRows = rows.filter(r => r.npsScore !== null);
+  const avgNps = npsRows.length > 0 ? npsRows.reduce((s, r) => s + r.npsScore, 0) / npsRows.length : null;
+  const npsBoostCount = npsRows.filter(r => r.npsScore > 10).length;
+  const totalRatedSellers = npsRows.reduce((s, r) => s + (r.npsRatingsCount || 0), 0);
+
   const avgInc = totalGLs > 0 ? rows.reduce((s, r) => s + r.finalIncentivePct, 0) / totalGLs : 0;
   const maxInc = totalGLs > 0 ? Math.max(...rows.map(r => r.finalIncentivePct)) : 0;
 
@@ -711,6 +711,21 @@ function renderKPIs() {
 
   document.getElementById("kpi-avg-sl").textContent = `${avgSl.toFixed(1)}%`;
   document.getElementById("kpi-sl-pass").textContent = `${slPassCount}/${slRows.length} ≥ 60%`;
+
+  const avgNpsEl = document.getElementById("kpi-avg-nps");
+  if (avgNps !== null) {
+    avgNpsEl.textContent = avgNps.toFixed(1);
+    avgNpsEl.className = avgNps > 10
+      ? "text-2xl font-extrabold text-cyan-400"
+      : (avgNps >= 0 ? "text-2xl font-extrabold text-white" : "text-2xl font-extrabold text-rose-400");
+    document.getElementById("kpi-nps-boost").textContent = `${npsBoostCount}/${npsRows.length} > 10`;
+    document.getElementById("kpi-nps-rated-label").textContent = `${totalRatedSellers} rated sellers`;
+  } else {
+    avgNpsEl.textContent = "—";
+    avgNpsEl.className = "text-2xl font-extrabold text-slate-400";
+    document.getElementById("kpi-nps-boost").textContent = "0 rated";
+    document.getElementById("kpi-nps-rated-label").textContent = "no ratings yet";
+  }
 
   document.getElementById("kpi-avg-incentive").textContent = `${avgInc.toFixed(2)}%`;
   document.getElementById("kpi-max-incentive").textContent = `Top: ${maxInc.toFixed(2)}%`;
