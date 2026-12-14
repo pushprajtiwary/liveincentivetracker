@@ -9,15 +9,13 @@ window.APP_CONFIG = {
   // Default reporting month (November 2026)
   DEFAULT_MONTH_KEY: "2026-11",
   TABS: {
+    ROASTER: "Roaster",
+    HIT_2_HANDOVER: "HIT 2 Handover",
     TARGET: "Target",
     MAIN_REFINED: "main sheet - refined",
-    HITS_MOVED_TO_REVENUE: "Hits & Moved to Revenue",
-    HIT_2_HANDOVER: "HIT 2 Handover",
-    HIT2_ALT: "HIT2",
     NPS: "NPS",
     ARR_ACHIEVED: "ARR Achieved",
-    SPEND_BY_LIVE: "SpendbyLive",
-    ROASTER: "Roaster"
+    SPEND_BY_LIVE: "SpendbyLive"
   },
   // Cohort-wise daily average ARR target (numeric, no currency symbols)
   COHORT_ARR_TARGETS: {

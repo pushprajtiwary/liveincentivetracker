@@ -2,21 +2,17 @@
 
 A real-time, dark-mode executive dashboard connected directly to your **LIVE INCENTIVE TRACKER** Google Sheet. Built for zero-hassle GitHub upload and instant Vercel / GitHub Pages deployment.
 
-## Features & Calculation Logic
+## Calculation & Data Source Logic
 
-1. **November 2026 Reporting & `HIT2` in `Hits & Moved to Revenue`**
-   - Defaults to **Nov 2026** (`2026-11`).
-   - Calculates **Hits Achieved** from **HIT2** sellers in **`Hits & Moved to Revenue`** (with automatic fallback to `HIT 2 Handover` rows marked `Hits & Moved to Revenue`) mapped to each GL via `Roaster`.
+1. **Updated GL & GM List (`Roaster` Subsheet)**
+   - Uses the **`Roaster`** subsheet (`Seller Id`, `Seller Name`, `GL`, `GM`) as the single source of truth for the active **GL & GM** roster and assigned seller portfolios (`Internal _POC = GC = GL`).
+   - Only GLs present in **`Roaster`** are included in the calculations, dropdown filters, charts, and leaderboard.
 
-2. **Interactive Leaderboard Column Sorting & Sliding Two-Color Curves**
-   - Click any column title in the **Growth Lead Incentive Leaderboard** to sort ascending (`▲`) or descending (`▼`).
-   - Interactive horizontally sliding two-color line curves compare **Current Date Avg Spend / Live vs Individual GL Spend / Live** and **Total Cohort ARR vs ARR Achievement** across all GLs.
+2. **Handover Accounts (`HIT 2 Handover` Subsheet)**
+   - Pulls handover accounts (`Seller ID`, `Seller Name`, `HIT Date`, `GL Name`) directly from **`HIT 2 Handover`** for the selected month (defaulting to **NOV 2026**) and maps them to the active **`Roaster`** GLs.
 
-3. **Roaster Subsheet GL & GM Mapping (`Roaster`)**
-   - Uses `Roaster` (`Seller Id`, `Seller Name`, `GL`, `GM`) as the primary mapping between every GL, their GM / Team, and their assigned sellers (`Internal _POC = GC = GL`).
-
-4. **Multipliers & Final Incentive `* Prediction`**
+3. **Hits, Cohort ARR, Spend / Live & NPS Multipliers**
    - **Base Hits Incentive**: `< 50%` → `0%`; `≥ 50%` → `25% × (Hits Achieved / Hits Target)`.
-   - **ARR Multiplier**: `< 85%` → `0×`; `85% – 149.9%` → `1×`; `150% – 199.9%` → `1.25×`; `≥ 200%` → `2×`.
+   - **Cohort ARR Target vs Achieved**: Maps each `Roaster` `Seller Id` to `main sheet - refined` (`M0`: `1859`, `M1`: `4035`, `M2`: `4960`, `M3`: `5824`, `M4`: `6647`, `M5`: `6971`, `M6`: `7435`) and compares against summed `average_arr_inr` in `ARR Achieved` (`< 85%` → `0×`; `85% – 149.9%` → `1×`; `150% – 199.9%` → `1.25×`; `≥ 200%` → `2×`).
    - **Spend / Live Multiplier**: `< 60%` → `0×`; `60% – 80%` → `1×`; `> 80%` → `1.25×`.
    - **NPS Multiplier**: `> 10` → `1.25×`; `0 – 10` (or unrated) → `1×`; `< 0` → `0.5×`.

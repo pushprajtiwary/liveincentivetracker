@@ -10,14 +10,13 @@ export default async function handler(req, res) {
   }
 
   const tabs = [
+    "Roaster",
+    "HIT 2 Handover",
     "Target",
     "main sheet - refined",
-    "Hits & Moved to Revenue",
-    "HIT 2 Handover",
     "NPS",
     "ARR Achieved",
-    "SpendbyLive",
-    "Roaster"
+    "SpendbyLive"
   ];
 
   try {
