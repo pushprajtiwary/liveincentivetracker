@@ -6,10 +6,14 @@ window.APP_CONFIG = {
   GOOGLE_CLIENT_ID: "",
   // Auto-refresh interval in milliseconds (default: 60 seconds)
   AUTO_REFRESH_MS: 60000,
+  // Default reporting month (November 2026)
+  DEFAULT_MONTH_KEY: "2026-11",
   TABS: {
     TARGET: "Target",
     MAIN_REFINED: "main sheet - refined",
+    HITS_MOVED_TO_REVENUE: "Hits & Moved to Revenue",
     HIT_2_HANDOVER: "HIT 2 Handover",
+    HIT2_ALT: "HIT2",
     NPS: "NPS",
     ARR_ACHIEVED: "ARR Achieved",
     SPEND_BY_LIVE: "SpendbyLive",
@@ -25,6 +29,6 @@ window.APP_CONFIG = {
     M5: 6971,
     M6: 7435
   },
-  // Fallback for M7+ cohorts if encountered in main sheet - refined
+  // Fallback for M7+ cohorts if encountered
   DEFAULT_HIGHER_COHORT_TARGET: 7435
 };
