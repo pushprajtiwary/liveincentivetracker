@@ -128,8 +128,8 @@
       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 text-xs">
         <!-- Cohort ARR Table -->
         <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-3.5">
-          <div class="font-semibold text-blue-400 mb-1">1. Cohort ARR Target (Roaster &rarr; Main)</div>
-          <p class="text-[11px] text-slate-400 mb-2">Roaster Seller IDs mapped to <code class="text-slate-300">main sheet - refined</code> Cohort &amp; summed per GL:</p>
+          <div class="font-semibold text-blue-400 mb-1">1. Cohort ARR Target (Cohort_month - 1)</div>
+          <p class="text-[11px] text-slate-400 mb-2">Uses <code class="text-slate-300">Cohort _month - 1</code> from <code class="text-slate-300">main sheet - refined</code> (<code class="text-slate-300">&lt; M0 = 0</code>):</p>
           <div class="grid grid-cols-2 gap-1.5 tabular-nums text-slate-300" id="cohort-ref-list"></div>
         </div>
 
@@ -206,7 +206,7 @@
           <span class="text-2xl font-extrabold text-white" id="kpi-arr-achieved">0</span>
           <span class="text-xs text-slate-400">/ <span id="kpi-arr-target">0</span></span>
         </div>
-        <div class="mt-1 text-[11px] text-slate-500" id="kpi-roaster-sellers">0 Roaster sellers mapped</div>
+        <div class="mt-1 text-[11px] text-slate-500" id="kpi-roaster-sellers">0 Roaster sellers (Cohort_month - 1)</div>
       </div>
 
       <div class="glass-card p-4">
@@ -290,7 +290,7 @@
         <div class="flex flex-wrap items-start justify-between gap-2 mb-3">
           <div>
             <h3 class="text-sm font-bold text-white">Total Cohort ARR vs ARR Achievement (Every GL)</h3>
-            <p class="text-xs text-slate-400">Y-Axis: Total Cohort ARR · X-Axis: ARR Achievement (average_arr_inr) per Roaster GL</p>
+            <p class="text-xs text-slate-400">Y-Axis: Total Cohort ARR (Cohort_month - 1, &lt;M0 = 0) · X-Axis: ARR Achievement per GL</p>
           </div>
           <div class="flex items-center gap-3 text-xs">
             <span class="flex items-center gap-1.5 text-emerald-400"><span class="w-2.5 h-0.5 bg-emerald-400 inline-block"></span>ARR Achievement</span>
@@ -318,7 +318,7 @@
       <div class="p-4 sm:p-5 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 class="text-base font-bold text-white">Growth Lead Incentive Leaderboard</h2>
-          <p class="text-xs text-slate-400" id="leaderboard-subtitle">Active GL &amp; GM Roster from Roaster · Handover Accounts from HIT 2 Handover · Click column headers to sort</p>
+          <p class="text-xs text-slate-400" id="leaderboard-subtitle">Active GL &amp; GM Roster from Roaster · Handover Accounts from HIT 2 Handover · ARR Target uses Cohort_month - 1 (&lt; M0 = 0)</p>
         </div>
         <div class="flex items-center gap-2">
           <span id="table-sort-status" class="text-[11px] text-slate-400 hidden sm:inline">Sorted by: Final Incentive (Desc)</span>
@@ -399,9 +399,9 @@
         <!-- Formula Summary Strip -->
         <div id="modal-formula-strip" class="grid grid-cols-2 sm:grid-cols-5 gap-3"></div>
 
-        <!-- Roaster Sellers Mapped to Cohort Month (ARR Breakdown) -->
+        <!-- Roaster Sellers Mapped to Cohort Month - 1 (ARR Breakdown) -->
         <div>
-          <h4 class="font-bold text-slate-200 uppercase tracking-wider mb-2">Roaster Sellers Mapped to Cohort Month (ARR Target vs Achieved)</h4>
+          <h4 class="font-bold text-slate-200 uppercase tracking-wider mb-2">Roaster Sellers · Cohort_month - 1 (&lt; M0 = 0 ARR Target)</h4>
           <div class="overflow-x-auto border border-slate-800 rounded-xl">
             <table class="w-full text-left data-table">
               <thead>
@@ -409,7 +409,7 @@
                   <th class="py-2.5 px-3">Seller ID</th>
                   <th class="py-2.5 px-3">Seller Name</th>
                   <th class="py-2.5 px-3">Main Sheet Status</th>
-                  <th class="py-2.5 px-3">Cohort</th>
+                  <th class="py-2.5 px-3">Cohort (Raw &rarr; Used)</th>
                   <th class="py-2.5 px-3 text-right">ARR Target</th>
                   <th class="py-2.5 px-3 text-right">Avg ARR Achieved</th>
                   <th class="py-2.5 px-3 text-right">Fulfillment %</th>

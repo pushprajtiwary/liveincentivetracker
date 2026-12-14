@@ -1,8 +1,8 @@
 {
   "name": "1-5k-live-monthly-metrics-tracker",
-  "version": "2.0.0",
+  "version": "2.2.0",
   "private": true,
-  "description": "1-5K Live Monthly Metrics Tracker using HIT 2 Handover & Roaster GL/GM mapping",
+  "description": "1-5K Live Monthly Metrics Tracker with < M0 = 0 ARR Target & Cohort_month - 1 logic",
   "scripts": {
     "dev": "npx serve .",
     "start": "npx serve ."
